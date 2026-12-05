@@ -21,6 +21,7 @@ Plataforma de catálogo, reseñas y recomendaciones de películas basada en micr
 4. `api-gateway` (puerto `8000`) — capa GraphQL y orquestación.
 5. `frontend` — interfaz en React + Vite + Tailwind.
 6. *(Opcionales / bonus)* `translate-agent` (`8005`) y `chat-agent` (`8006`).
+El motor de recomendaciones aun sigue en desarrollo y no se eligio una estrategia definitiva.
 
 ---
 
@@ -35,11 +36,12 @@ Para correr los microservicios Python localmente (fuera de Docker), cambiar los 
 
 ### 2. Levantar MongoDB y RabbitMQ
 docker compose up -d
-**IMPORTANTE** Detener el servicio de Mongo en windows services.
+
+> **IMPORTANTE** Detener el servicio de Mongo en windows services.
 
 ### 3. Correr Microservicios actuales
-# Catalog Service (http://localhost:8001/docs)
+#### Catalog Service (http://localhost:8001/docs)
 python -m uvicorn app.main:app --app-dir catalog-service --host 0.0.0.0 --port 8001 --reload
 
-# Reviews Service (http://localhost:8002/docs)
+#### Reviews Service (http://localhost:8002/docs)
 python -m uvicorn app.main:app --app-dir reviews-service --host 0.0.0.0 --port 8002 --reload
