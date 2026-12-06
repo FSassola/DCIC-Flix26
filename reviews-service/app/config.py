@@ -1,16 +1,8 @@
 import os
 from dataclasses import dataclass
+from dotenv import find_dotenv, load_dotenv
 
-from dotenv import load_dotenv
-
-load_dotenv()
-
-
-def _require_env(name: str) -> str:
-    value = os.getenv(name)
-    if not value:
-        raise RuntimeError(f"Missing required environment variable: {name}")
-    return value
+load_dotenv(find_dotenv())
 
 
 @dataclass(frozen=True)
@@ -20,8 +12,8 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    return Settings(
-        mongo_uri=_require_env("MONGO_URI"),
-        mongo_db=_require_env("MONGO_DB"),
-    )
-
+    mongo_uri = os.environ["MONGO_URI"].strip()
+    mongo_db = os.environ["MONGO_DB"].strip()
+    if not mongo_uri or not mongo_db:
+        raise RuntimeError("MONGO_URI and MONGO_DB must not be empty")
+    return Settings(mongo_uri=mongo_uri, mongo_db=mongo_db)

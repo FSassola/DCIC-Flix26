@@ -23,7 +23,7 @@ Este proyecto se construye de a un servicio por vez. Al recibir una tarea:
 -En todos los microservicios REST internos, los ObjectId se serializan a str manteniendo el nombre original de la clave ("_id", "movie_id"). Cualquier mapeo a "id" ocurre únicamente en la capa GraphQL de api-gateway.
 -ISODate/datetime se serializan en formato ISO 8601 (str); valores NaN o Infinity se convierten a null.
 -Los endpoints paginados devuelven { "items": [...], "total": int, "page": int, "limit": int }. Los endpoints sin paginación (/genres, /users, recomendaciones) devuelven un array JSON directo [...].
-- Ordenamiento siempre determinístico (ej. date descendente para reseñas/logs, user_id ascendente para usuarios, alfabético para géneros).
+-Ordenamiento siempre determinístico (ej. date descendente para reseñas/logs, user_id ascendente para usuarios, alfabético para géneros).
 
 ## Reglas de seguridad
 -Frontend NUNCA se conecta a backend_net, ni conoce o resuelve mongodb ni rabbitmq.
@@ -71,6 +71,22 @@ dcic-flix26/
 ├── translate-agent/          # Python + FastAPI + LLM SDK (puerto 8005)
 ├── chat-agent/               # Python + FastAPI + LLM SDK (puerto 8006)
 └── reviews-worker/           # Python + pika + pymongo (sin puerto HTTP)
+
+## Estructura estándar de microservicios Python
+
+Todos los servicios Python deben mantener una estructura uniforme dentro de <servicio>/app/ con requirements.txt en la raíz del servicio:
+
+-app/__init__.py
+-app/config.py: Carga estricta de variables de entorno con load_dotenv(find_dotenv()) (os.environ[...], sin credenciales ni URLs hardcodeadas como fallback).
+-app/database.py: Conexión y acceso a MongoDB (solo en servicios que acceden a la base de datos).
+-app/serializers.py: Transformación de documentos MongoDB a dicts JSON (_id como str) (solo en servicios que exponen documentos).
+-app/routes.py: Definición de endpoints FastAPI mediante APIRouter (solo en servicios HTTP REST).
+-app/main.py: Instancia de la app, registro de routers, ciclo de vida y punto de entrada.
+
+### Módulos adicionales permitidos según responsabilidad
+-app/messaging.py: Conexión, consumidores y publicadores de RabbitMQ.
+-app/recommender.py, app/cleaner.py, app/llm.py: Lógica de dominio o integración con IA.
+-No crear archivos vacíos ni duplicar lógica en main.py cuando corresponde separarla en routes.py o database.py.
 
 ## Variables de entorno estándar
 Todos los servicios leen su configuración desde estas variables, los valores reales viven únicamente en .env, ignorado por Git, y se documentan con valores de ejemplo en .env.example:

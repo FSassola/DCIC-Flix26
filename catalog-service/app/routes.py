@@ -2,6 +2,7 @@ import re
 from typing import Any, Optional
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Query
+from pymongo import ASCENDING
 from app.database import get_movies_collection
 from app.serializers import serialize_movie
 
@@ -30,7 +31,12 @@ def list_movies(
 
     total = collection.count_documents(query)
     skip = (page - 1) * limit
-    cursor = collection.find(query).skip(skip).limit(limit)
+    cursor = (
+        collection.find(query)
+        .sort([("title", ASCENDING), ("_id", ASCENDING)])
+        .skip(skip)
+        .limit(limit)
+    )
     items = [serialize_movie(doc) for doc in cursor]
 
     return {
