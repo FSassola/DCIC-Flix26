@@ -48,9 +48,9 @@ Este proyecto se construye de a un servicio por vez. Al recibir una tarea:
 
 ## Propiedad de datos en MongoDB
 Aunque los servicios comparten la misma base de MongoDB, cada colección tiene dueños claros de escritura para evitar acoplamiento accidental:
-- `movies`: escribe solo `clean-agent` (durante el saneamiento). Resto de los servicios: solo lectura.
+- `movies`: escribe solo `clean-agent` (durante el saneamiento, directamente o vía tools curadas de `MCP/`). Resto de los servicios: solo lectura.
 - `reviews`: escriben `clean-agent` (saneamiento inicial) y `reviews-worker` (nuevos votos/reseñas). `reviews-service` y `recommendations-service`: solo lectura.
-- `audit_summary` y `audit_logs`: escribe solo `clean-agent`.
+- `audit_summary` y `audit_logs`: escribe solo `clean-agent` (directamente o vía tools de auditoría de `MCP/`).
 - `system_status`: `clean-agent` actualiza `CLEANING → INDEXING` y `cleaned`; `recommendations-service` actualiza `INDEXING → READY` y `recommender_ready`.
 
 ## Ciclo de vida
@@ -87,6 +87,7 @@ dcic-flix26/
 ├── recommendations-service/  # Python + FastAPI + scikit-learn/scipy (puerto 8003)
 ├── clean-agent/              # Python + FastAPI + LLM SDK (puerto 8004)
 ├── translate-agent/          # Python + FastAPI + LLM SDK (puerto 8005)
+├── MCP/                      # Python + FastMCP (servidor MCP compartido, puerto 8006 / stdio)
 └── reviews-worker/           # Python + pika + pymongo (sin puerto HTTP)
 
 ## Estructura estándar de microservicios Python
@@ -108,9 +109,16 @@ Todos los servicios Python deben mantener una estructura uniforme dentro de `<se
 ## Variables de entorno estándar
 Todos los servicios leen su configuración desde estas variables, los valores reales viven únicamente en `.env`, ignorado por Git, y se documentan con valores de ejemplo en `.env.example`:
 
-- Base de datos (`catalog-service`, `reviews-service`, `recommendations-service`, `reviews-worker`, `clean-agent`):
+- Base de datos (`catalog-service`, `reviews-service`, `recommendations-service`, `reviews-worker`, `clean-agent`, `MCP`):
   - `MONGO_URI`
   - `MONGO_DB`
+- Servidor MCP (`MCP`):
+  - `MCP_TRANSPORT` (`streamable-http` | `sse` | `stdio`, por defecto `streamable-http`)
+  - `MCP_HOST` (por defecto `0.0.0.0`)
+  - `MCP_PORT` (por defecto `8006`)
+  - `MCP_DEFAULT_LIMIT` (por defecto `20`)
+  - `MCP_MAX_LIMIT` (por defecto `50`)
+  - `MCP_MAX_TEXT_CHARS` (por defecto `600`)
 - Mensajería (`api-gateway`, `recommendations-service`, `reviews-worker`, `clean-agent`):
   - `RABBITMQ_URL`
 - LLM (`clean-agent`, `translate-agent`):
@@ -191,6 +199,8 @@ Todos los servicios leen su configuración desde estas variables, los valores re
   "before": "any",
   "after": "any",
   "reason": "string (justificación determinística o del LLM)",
+  "source": "string (opcional, ej. clean-agent)",
+  "model": "string | null (opcional, modelo LLM utilizado si aplica)",
   "timestamp": "ISODate"
 }
 
@@ -202,3 +212,52 @@ Todos los servicios leen su configuración desde estas variables, los valores re
   "recommender_ready": false,
   "updated_at": "ISODate"
 }
+
+## Servidor MCP compartido (MCP/)
+
+### Propósito
+`MCP/` implementa el servidor Model Context Protocol (`FastMCP`) compartido para agentes LLM y procesos de curación/traducción (`clean-agent`, `translate-agent`). Actúa como interfaz tipada, acotada en tokens e idempotente sobre las colecciones `movies`, `reviews`, `audit_summary`, `audit_logs` y `system_status` de MongoDB.
+
+### Estructura interna
+- `MCP/requirements.txt`: dependencias propias (`mcp`, `pydantic`, `pymongo`, `python-dotenv`).
+- `MCP/app/config.py`: carga estricta de `MONGO_URI` y `MONGO_DB` desde variables de entorno y parámetros de transporte/límites MCP (`MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `MCP_DEFAULT_LIMIT`, `MCP_MAX_LIMIT`, `MCP_MAX_TEXT_CHARS`).
+- `MCP/app/database.py`: conexión singleton a MongoDB y validación de `ObjectId`.
+- `MCP/app/serializers.py`: serialización de `ObjectId`, `ISODate`, `NaN`/`Infinity` -> `null`, y truncado acotado de textos largos.
+- `MCP/app/tools.py`: registro de tools MCP tipadas con validación Pydantic e idempotencia.
+- `MCP/app/main.py`: instancia de `FastMCP` y punto de entrada (`python -m app.main`).
+- `MCP/tests/`: pruebas unitarias de configuración, serializadores, idempotencia y resguardos.
+
+### Tools expuestas
+- **Consulta acotada (películas, reseñas y estado):**
+  - `get_movie_context`: devuelve contexto mínimo de una película (`_id`, `title`, `year`, `runtime`, `genres`, `languages`, `rated`, `plot` truncado y `fullplot` opcional).
+  - `search_movies_compact`: búsqueda paginada determinística (`title` asc, `_id` asc) con filtro opcional por texto, género, año o campos faltantes.
+  - `get_movie_reviews_compact`: reseñas compactas de una película (`date` desc, `_id` desc), sin exponer `user_email`.
+  - `get_reviews_for_rating_imputation`: obtiene reseñas con `rating: null` y comentario útil en inglés (opcional `english_only`), acompañadas del contexto mínimo de la película (`title`, `genres`, `plot`).
+  - `get_duplicate_vote_candidates`: detecta votos duplicados `(movie_id, user_id)` excluyendo explícitamente `usr_0000`.
+  - `get_system_status`: lectura de `system_status` (`_id: "global"`).
+- **Actualización segura e idempotente:**
+  - `update_movie_curated_fields`: actualiza únicamente campos curados permitidos en `movies` (con merge seguro de `imdb`), evitando escrituras y logs si los valores no cambiaron.
+  - `update_review_curated_fields`: actualiza únicamente `rating` (entero estricto `1..5`), `comment`, `date` y `rating_imputed_by_llm`, sin permitir modificar `user_id` ni `movie_id`, registrando auditoría automáticamente cuando hay cambios reales.
+- **Auditoría (`/audit`):**
+  - `record_audit_event`: registra eventos en `audit_logs` con `before`, `after`, `reason`, `source`, `model` e `idempotency_key` opcional.
+  - `query_audit_logs`: consulta paginada y determinística (`timestamp` desc, `_id` desc) con filtros por colección, acción, campo, documento, fuente o modelo.
+  - `get_audit_summary` / `update_audit_summary`: consulta y actualización/incremento atómico de las métricas agregadas en `audit_summary` (`_id: "latest"`).
+
+### Cómo levantarlo y consumirlo
+- **Ejecución local (Streamable HTTP para microservicios):**
+  ```bash
+  cd MCP
+  pip install -r requirements.txt
+  python -m app.main
+  ```
+  Con `MCP_TRANSPORT=streamable-http`, el servidor expone el endpoint MCP en `http://<MCP_HOST>:<MCP_PORT>/mcp` (por defecto puerto `8006`).
+- **Ejecución por `stdio` (clientes locales / CLI / IDE):**
+  Definir `MCP_TRANSPORT=stdio` y ejecutar `python -m app.main` desde `MCP/`.
+- **Consumo desde microservicios Python:**
+  Usar el cliente oficial `mcp.client.streamable_http.streamablehttp_client` junto con `mcp.ClientSession` apuntando a la URL del servidor MCP configurada por variable de entorno (ej. `MCP_SERVER_URL`).
+
+### Convenciones para otros microservicios y agentes
+- **Contexto acotado:** los agentes deben consumir las proyecciones compactas y respetar los límites de página (`MCP_MAX_LIMIT`) y texto (`MCP_MAX_TEXT_CHARS`); nunca solicitar documentos completos innecesarios al LLM.
+- **Protección de visitantes anónimos (`usr_0000`):** las reseñas con `user_id == "usr_0000"` (`anonymous`) representan visitantes anónimos válidos independientes. Ningún agente ni tool puede eliminarlas por ser anónimas ni fusionarlas como duplicados de un único usuario.
+- **Idempotencia y trazabilidad:** toda corrección aplicada por agentes debe ser idempotente y registrar `reason`, `source` y `model` (cuando intervenga un LLM) en `audit_logs`.
+- **Propiedad de escritura:** los agentes de solo lectura (como `translate-agent`) deben invocar únicamente tools de consulta; solo `clean-agent` debe invocar las tools de mutación y auditoría.
