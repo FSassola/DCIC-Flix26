@@ -5,6 +5,9 @@ import httpx
 import strawberry
 from graphql import GraphQLError
 
+import random
+import re
+
 from app.config import (
     CATALOG_SERVICE_URL,
     RECOMMENDATIONS_SERVICE_URL,
@@ -121,13 +124,35 @@ class RecommendedMovie:
     score: Optional[float] = None
 
 
+def _safe_int(value: Any) -> Optional[int]:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        match = re.search(r"\d+", value)
+        if match:
+            return int(match.group())
+    return None
+
+def _safe_float(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _map_imdb(data: Optional[dict[str, Any]]) -> Optional[ImdbInfo]:
     if not isinstance(data, dict):
         return None
     return ImdbInfo(
-        rating=data.get("rating"),
-        votes=data.get("votes"),
-        id=data.get("id"),
+        rating=_safe_float(data.get("rating")),
+        votes=_safe_int(data.get("votes")),
+        id=_safe_int(data.get("id")),
     )
 
 
@@ -157,8 +182,8 @@ def _map_recommended_movie(data: dict[str, Any]) -> RecommendedMovie:
     return RecommendedMovie(
         id=strawberry.ID(str(raw_id)),
         title=movie_data.get("title"),
-        year=movie_data.get("year"),
-        runtime=movie_data.get("runtime"),
+        year=_safe_int(movie_data.get("year")),
+        runtime=_safe_int(movie_data.get("runtime")),
         genres=list(movie_data.get("genres") or []),
         plot=movie_data.get("plot"),
         poster=movie_data.get("poster"),
@@ -227,8 +252,8 @@ def _map_movie(data: dict[str, Any]) -> Movie:
     return Movie(
         id=strawberry.ID(str(data.get("_id", ""))),
         title=str(data.get("title", "")),
-        year=data.get("year"),
-        runtime=data.get("runtime"),
+        year=_safe_int(data.get("year")),
+        runtime=_safe_int(data.get("runtime")),
         genres=list(data.get("genres") or []),
         plot=data.get("plot"),
         fullplot=data.get("fullplot"),
@@ -335,6 +360,52 @@ class Query:
             params={"limit": limit},
         )
         return [_map_recommended_movie(item) for item in data]
+
+    @strawberry.field
+    async def top_movies(
+        self,
+        info: strawberry.Info,
+        limit: int = 10,
+    ) -> list[RecommendedMovie]:
+        return await self.recommendations_for_user(
+            info=info,
+            user_id="__global_top__",
+            limit=limit,
+        )
+
+    @strawberry.field
+    async def random_movie(
+        self,
+        info: strawberry.Info,
+        genre: Optional[str] = None,
+    ) -> Optional[Movie]:
+        http_client: httpx.AsyncClient = info.context["http_client"]
+        params: dict[str, Any] = {"page": 1, "limit": 1}
+        if genre is not None:
+            params["genre"] = genre
+
+        first = await _request_json(
+            http_client,
+            f"{CATALOG_SERVICE_URL}/movies",
+            "catalog-service",
+            params=params,
+        )
+        total = int(first.get("total", 0))
+        if total <= 0:
+            return None
+        if total == 1:
+            items = first.get("items", [])
+            return _map_movie(items[0]) if items else None
+
+        params["page"] = random.randint(1, total)
+        picked = await _request_json(
+            http_client,
+            f"{CATALOG_SERVICE_URL}/movies",
+            "catalog-service",
+            params=params,
+        )
+        items = picked.get("items", [])
+        return _map_movie(items[0]) if items else None
 
     @strawberry.field
     def system_status(self, info: strawberry.Info) -> SystemStatus:
