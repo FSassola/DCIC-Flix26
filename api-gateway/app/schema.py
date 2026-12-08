@@ -163,7 +163,7 @@ def _map_review(data: dict[str, Any]) -> Review:
         user_id=str(data.get("user_id", "")),
         user_name=data.get("user_name"),
         user_email=data.get("user_email"),
-        rating=int(data.get("rating", 0)),
+        rating=_safe_int(data.get("rating")) or 0,
         comment=data.get("comment"),
         date=data.get("date"),
         rating_imputed_by_llm=bool(data.get("rating_imputed_by_llm", False)),
@@ -217,7 +217,7 @@ class Movie:
         info: strawberry.Info,
         page: int = 1,
         limit: int = 10,
-    ) -> PaginatedReviews:
+    ) -> Optional[PaginatedReviews]:
         http_client: httpx.AsyncClient = info.context["http_client"]
         data = await _request_json(
             http_client,
@@ -237,7 +237,7 @@ class Movie:
         self,
         info: strawberry.Info,
         limit: int = 10,
-    ) -> list[RecommendedMovie]:
+    ) -> Optional[list[RecommendedMovie]]:
         http_client: httpx.AsyncClient = info.context["http_client"]
         data = await _request_json(
             http_client,

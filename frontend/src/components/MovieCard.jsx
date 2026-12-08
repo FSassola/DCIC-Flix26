@@ -1,12 +1,15 @@
 import { Link } from 'react-router-dom';
-import { Star } from 'lucide-react';
 import MoviePoster from './MoviePoster';
 
 export default function MovieCard({ movie, className = '' }) {
   if (!movie) return null;
 
-  const rating = movie.imdb?.rating;
-  const visibleGenres = Array.isArray(movie.genres) ? movie.genres.slice(0, 2) : [];
+  const rawRating = movie.imdb?.rating;
+  const hasImdbRating = typeof rawRating === 'number' && Number.isFinite(rawRating);
+  const hasYear = typeof movie.year === 'number' && Number.isFinite(movie.year);
+  const visibleGenres = Array.isArray(movie.genres)
+    ? movie.genres.filter((g) => typeof g === 'string' && g.trim()).slice(0, 2)
+    : [];
 
   return (
     <Link
@@ -17,15 +20,15 @@ export default function MovieCard({ movie, className = '' }) {
         <MoviePoster
           src={movie.poster}
           title={movie.title}
-          year={movie.year}
+          year={hasYear ? movie.year : null}
           className="h-full w-full"
         />
 
-        {/* Badge de rating IMDb siempre visible en esquina superior si existe */}
-        {typeof rating === 'number' && (
-          <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md bg-black/75 px-2 py-0.5 text-xs font-semibold text-amber-400 backdrop-blur-sm ring-1 ring-white/10">
-            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-            <span>{rating.toFixed(1)}</span>
+        {/* Badge IMDb en esquina superior solo si existe rating válido */}
+        {hasImdbRating && (
+          <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-amber-400 backdrop-blur-sm ring-1 ring-amber-400/30">
+            <span className="tracking-tight text-amber-300">IMDb</span>
+            <span>{rawRating.toFixed(1)}</span>
           </div>
         )}
 
@@ -35,15 +38,16 @@ export default function MovieCard({ movie, className = '' }) {
             {movie.title}
           </h3>
 
-          <div className="mt-1.5 flex items-center gap-2 text-xs text-zinc-300">
-            {movie.year && <span className="font-medium">{movie.year}</span>}
-            {typeof rating === 'number' && (
-              <span className="inline-flex items-center gap-0.5 text-amber-400 font-semibold">
-                <Star className="h-3 w-3 fill-amber-400" />
-                {rating.toFixed(1)}
-              </span>
-            )}
-          </div>
+          {(hasYear || hasImdbRating) && (
+            <div className="mt-1.5 flex items-center gap-2 text-xs text-zinc-300">
+              {hasYear && <span className="font-medium">{movie.year}</span>}
+              {hasImdbRating && (
+                <span className="font-semibold text-amber-400">
+                  IMDb {rawRating.toFixed(1)}/10
+                </span>
+              )}
+            </div>
+          )}
 
           {visibleGenres.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1">
@@ -66,8 +70,8 @@ export default function MovieCard({ movie, className = '' }) {
           {movie.title}
         </p>
         <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-400">
-          <span>{movie.year || '—'}</span>
-          {visibleGenres[0] && <span className="truncate max-w-[110px]">{visibleGenres[0]}</span>}
+          <span>{hasYear ? movie.year : '—'}</span>
+          {visibleGenres[0] && <span className="max-w-[110px] truncate">{visibleGenres[0]}</span>}
         </div>
       </div>
     </Link>

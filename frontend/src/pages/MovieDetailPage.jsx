@@ -156,6 +156,28 @@ export default function MovieDetailPage() {
   const totalReviewPages = Math.max(1, Math.ceil(totalReviews / REVIEWS_LIMIT));
   const similarMovies = movie.similarMovies || [];
 
+  const rawImdbRating = movie.imdb?.rating;
+  const hasImdbRating = typeof rawImdbRating === 'number' && Number.isFinite(rawImdbRating);
+  const rawImdbVotes = movie.imdb?.votes;
+  const hasImdbVotes =
+    typeof rawImdbVotes === 'number' && Number.isFinite(rawImdbVotes) && rawImdbVotes > 0;
+  const hasYear = typeof movie.year === 'number' && Number.isFinite(movie.year);
+  const hasRuntime =
+    typeof movie.runtime === 'number' && Number.isFinite(movie.runtime) && movie.runtime > 0;
+  const cleanRated =
+    typeof movie.rated === 'string' && movie.rated.trim().length > 0
+      ? movie.rated.trim()
+      : null;
+
+  const validCommunityReviews = reviews.filter(
+    (r) => typeof r?.rating === 'number' && Number.isFinite(r.rating) && r.rating >= 1 && r.rating <= 5,
+  );
+  const communityAverage =
+    validCommunityReviews.length > 0
+      ? validCommunityReviews.reduce((acc, r) => acc + r.rating, 0) /
+        validCommunityReviews.length
+      : null;
+
   return (
     <main className="pb-16">
       {/* Cabecera con fondo difuminado */}
@@ -189,7 +211,7 @@ export default function MovieDetailPage() {
                 <MoviePoster
                   src={movie.poster}
                   title={movie.title}
-                  year={movie.year}
+                  year={hasYear ? movie.year : null}
                   className="h-full w-full"
                 />
               </div>
@@ -203,35 +225,47 @@ export default function MovieDetailPage() {
 
               {/* Badges principales */}
               <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-zinc-300">
-                {typeof movie.imdb?.rating === 'number' && (
+                {hasImdbRating && (
                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-3 py-1 font-bold text-amber-400 ring-1 ring-amber-400/30">
-                    <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                    <span>{movie.imdb.rating.toFixed(1)}</span>
-                    {typeof movie.imdb?.votes === 'number' && (
+                    <span>IMDb {rawImdbRating.toFixed(1)}/10</span>
+                    {hasImdbVotes && (
                       <span className="text-xs font-normal text-amber-200/80">
-                        ({movie.imdb.votes.toLocaleString()} {t('hero.votes')})
+                        ({rawImdbVotes.toLocaleString()} {t('hero.votes')})
                       </span>
                     )}
                   </span>
                 )}
 
-                {movie.year && (
+                {communityAverage !== null ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#e50914]/15 px-3 py-1 font-bold text-zinc-100 ring-1 ring-[#e50914]/40">
+                    <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                    <span>
+                      {communityAverage.toFixed(1)}/5 ({validCommunityReviews.length})
+                    </span>
+                  </span>
+                ) : (
+                  <span className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-zinc-400">
+                    {t('detail.noReviewsYet')}
+                  </span>
+                )}
+
+                {hasYear && (
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <Calendar className="h-4 w-4 text-zinc-400" />
                     {movie.year}
                   </span>
                 )}
 
-                {movie.runtime && (
+                {hasRuntime && (
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="h-4 w-4 text-zinc-400" />
                     {movie.runtime} {t('hero.minutes')}
                   </span>
                 )}
 
-                {movie.rated && (
+                {cleanRated && (
                   <span className="rounded border border-white/20 bg-white/5 px-2 py-0.5 text-xs font-semibold text-zinc-200">
-                    {movie.rated}
+                    {cleanRated}
                   </span>
                 )}
               </div>

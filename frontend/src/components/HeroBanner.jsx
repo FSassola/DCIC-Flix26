@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Clock, Info, Star } from 'lucide-react';
+import { Clock, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MoviePoster from './MoviePoster';
 
@@ -24,7 +24,14 @@ export default function HeroBanner({ movie, isPersonalized = false, loading = fa
 
   if (!movie) return null;
 
-  const rating = movie.imdb?.rating;
+  const rawRating = movie.imdb?.rating;
+  const hasImdbRating = typeof rawRating === 'number' && Number.isFinite(rawRating);
+  const hasYear = typeof movie.year === 'number' && Number.isFinite(movie.year);
+  const hasRuntime =
+    typeof movie.runtime === 'number' && Number.isFinite(movie.runtime) && movie.runtime > 0;
+  const validGenres = Array.isArray(movie.genres)
+    ? movie.genres.filter((g) => typeof g === 'string' && g.trim()).slice(0, 3)
+    : [];
 
   return (
     <section className="relative mx-4 mt-4 overflow-hidden rounded-2xl border border-white/10 bg-[#14141a] shadow-2xl sm:mx-6 lg:mx-10">
@@ -57,28 +64,26 @@ export default function HeroBanner({ movie, isPersonalized = false, loading = fa
           </h1>
 
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-zinc-300">
-            {typeof rating === 'number' && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2.5 py-1 font-semibold text-amber-400 ring-1 ring-amber-400/30">
-                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                {rating.toFixed(1)}
+            {hasImdbRating && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 font-bold text-amber-400 ring-1 ring-amber-400/30">
+                <span>IMDb {rawRating.toFixed(1)}/10</span>
               </span>
             )}
-            {movie.year && <span className="font-medium text-zinc-200">{movie.year}</span>}
-            {movie.runtime && (
+            {hasYear && <span className="font-medium text-zinc-200">{movie.year}</span>}
+            {hasRuntime && (
               <span className="inline-flex items-center gap-1 text-zinc-300">
                 <Clock className="h-3.5 w-3.5 text-zinc-400" />
                 {movie.runtime} {t('hero.minutes')}
               </span>
             )}
-            {Array.isArray(movie.genres) &&
-              movie.genres.slice(0, 3).map((genre) => (
-                <span
-                  key={genre}
-                  className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-zinc-300"
-                >
-                  {genre}
-                </span>
-              ))}
+            {validGenres.map((genre) => (
+              <span
+                key={genre}
+                className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-zinc-300"
+              >
+                {genre}
+              </span>
+            ))}
           </div>
 
           {movie.plot && (
@@ -107,7 +112,7 @@ export default function HeroBanner({ movie, isPersonalized = false, loading = fa
             <MoviePoster
               src={movie.poster}
               title={movie.title}
-              year={movie.year}
+              year={hasYear ? movie.year : null}
               className="h-full w-full"
             />
           </Link>
