@@ -22,6 +22,23 @@ class ReviewDatabase:
         self._db = self._client[mongo_db]
         self._reviews: Collection[dict[str, Any]] = self._db["reviews"]
 
+    def _resolve_user_identity(self, user_id: str) -> tuple[str | None, str | None]:
+        """Look up existing user_name and user_email from prior reviews of this user."""
+        existing = self._reviews.find_one(
+            {
+                "user_id": user_id,
+                "user_name": {"$type": "string", "$regex": r"\S", "$ne": user_id},
+            },
+            projection={"_id": 0, "user_name": 1, "user_email": 1},
+        )
+        if not existing:
+            return None, None
+        raw_name = existing.get("user_name")
+        raw_email = existing.get("user_email")
+        resolved_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+        resolved_email = raw_email.strip() if isinstance(raw_email, str) and raw_email.strip() else None
+        return resolved_name, resolved_email
+
     def upsert_review(
         self,
         movie_id: ObjectId,
@@ -49,6 +66,15 @@ class ReviewDatabase:
             document["_id"] = insert_result.inserted_id
             return document
 
+        resolved_name = user_name
+        resolved_email = user_email
+        if resolved_name is None or resolved_email is None:
+            existing_name, existing_email = self._resolve_user_identity(user_id)
+            if resolved_name is None:
+                resolved_name = existing_name
+            if resolved_email is None:
+                resolved_email = existing_email
+
         set_fields: dict[str, Any] = {
             "rating": rating,
             "comment": comment,
@@ -60,13 +86,13 @@ class ReviewDatabase:
             "user_id": user_id,
         }
 
-        if user_name is not None:
-            set_fields["user_name"] = user_name
+        if resolved_name is not None:
+            set_fields["user_name"] = resolved_name
         else:
             set_on_insert["user_name"] = user_id
 
-        if user_email is not None:
-            set_fields["user_email"] = user_email
+        if resolved_email is not None:
+            set_fields["user_email"] = resolved_email
         else:
             set_on_insert["user_email"] = ""
 

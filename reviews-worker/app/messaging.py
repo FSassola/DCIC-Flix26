@@ -85,8 +85,8 @@ def parse_and_validate_review(body: bytes) -> ValidatedReview:
     else:
         raise InvalidReviewMessageError("Field 'comment' must be a string or null.")
 
-    user_name = _parse_optional_str(payload, "user_name")
-    user_email = _parse_optional_str(payload, "user_email")
+    user_name = _parse_optional_str(payload, "user_name") or _parse_optional_str(payload, "name")
+    user_email = _parse_optional_str(payload, "user_email") or _parse_optional_str(payload, "email")
 
     return ValidatedReview(
         movie_id=ObjectId(movie_id_str),

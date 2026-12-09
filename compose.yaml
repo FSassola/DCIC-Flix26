@@ -83,6 +83,21 @@ services:
       - .env
     environment:
       MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  reviews-worker:
+    build:
+      context: ./reviews-worker
+    container_name: dcic_reviews_worker
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
     depends_on:
       mongo:

@@ -16,7 +16,8 @@ La red está dividida en `frontend_net` (solo `frontend` y `api-gateway`) y `bac
 | `frontend` | Interfaz web (React + Vite + Tailwind). Catálogo, reseñas, recomendaciones, traducción y vista oculta `/audit`. | `5173` → `80` (expuesto) |
 | `api-gateway` | Único punto de entrada GraphQL (FastAPI + Strawberry). Enruta consultas a los microservicios y publica votos en RabbitMQ. | `8000` (expuesto) |
 | `catalog-service` | Consulta del catálogo de películas y géneros desde MongoDB. | `8001` (interno) |
-| `reviews-service` | Consulta de reseñas y usuarios, e integración con la mensajería de reseñas. | `8002` (interno) |
+| `reviews-service` | Consulta de reseñas y usuarios desde MongoDB. | `8002` (interno) |
+| `reviews-worker` | Consumidor asíncrono de la cola `user.reviews` en RabbitMQ; persiste nuevas reseñas y votos en MongoDB. | N/A (worker interno) |
 | `recommendations-service` | Motor de recomendaciones en memoria (similitud de catálogo e historial de usuario). | `8003` (interno) |
 | `clean-agent` | Agente LLM de saneamiento inicial del dataset, imputación de calificaciones y auditoría (`/audit`). | `8004` (interno) |
 | `translate-agent` | Agente LLM de traducción on-demand de sinopsis y reseñas con caché en MongoDB vía MCP. | `8005` (interno) |
