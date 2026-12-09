@@ -144,6 +144,7 @@ services:
       MCP_SERVER_URL: http://mcp:8006/mcp
       CLEAN_AGENT_HOST: 0.0.0.0
       CLEAN_AGENT_PORT: 8004
+      LLM_MAX_RETRIES: 2
     depends_on:
       mongo:
         condition: service_healthy
@@ -165,6 +166,7 @@ services:
       MCP_SERVER_URL: http://mcp:8006/mcp
       TRANSLATE_AGENT_HOST: 0.0.0.0
       TRANSLATE_AGENT_PORT: 8005
+      LLM_MAX_RETRIES: 2
     depends_on:
       mcp:
         condition: service_started
