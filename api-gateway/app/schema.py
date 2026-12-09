@@ -647,6 +647,17 @@ class Query:
         target_lang: str,
         review_limit: int = 20,
     ) -> Optional[MovieTranslation]:
+        system_state: SystemState = info.context["system_state"]
+        snapshot = system_state.snapshot()
+        if not snapshot["data_cleaned"]:
+            raise GraphQLError(
+                "Translation is temporarily disabled while data cleaning is in progress.",
+                extensions={
+                    "code": "SERVICE_UNAVAILABLE",
+                    "state": snapshot["state"],
+                },
+            )
+
         clean_movie_id = movie_id.strip()
         clean_lang = target_lang.strip()
         if not clean_movie_id:

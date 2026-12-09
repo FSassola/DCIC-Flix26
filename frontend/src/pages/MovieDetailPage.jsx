@@ -131,6 +131,8 @@ export default function MovieDetailPage() {
   }, []);
 
   const handleLanguageChange = async (event) => {
+    if (!systemStatus?.dataCleaned) return;
+
     const nextLang = event.target.value;
     if (translationAbortRef.current) {
       translationAbortRef.current.abort();
@@ -245,6 +247,7 @@ export default function MovieDetailPage() {
     );
   }
 
+  const translationDisabled = !systemStatus?.dataCleaned;
   const activeTranslation =
     selectedLang !== 'original' ? translationsByLang[selectedLang] || null : null;
   const displayPlot = activeTranslation?.plot ?? movie.plot;
@@ -398,13 +401,25 @@ export default function MovieDetailPage() {
                         {t('detail.translating')}
                       </span>
                     )}
-                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-xs text-zinc-300 transition-colors hover:border-white/25">
+                    <label
+                      title={
+                        translationDisabled
+                          ? t('detail.translationDisabledCleaning')
+                          : undefined
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-xs text-zinc-300 transition-colors ${
+                        translationDisabled
+                          ? 'cursor-not-allowed opacity-50'
+                          : 'hover:border-white/25'
+                      }`}
+                    >
                       <Languages className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
                       <select
                         aria-label={t('detail.contentLanguageAria')}
                         value={selectedLang}
                         onChange={handleLanguageChange}
-                        className="cursor-pointer bg-transparent text-xs font-medium text-zinc-200 focus:outline-none"
+                        disabled={translationDisabled}
+                        className="cursor-pointer bg-transparent text-xs font-medium text-zinc-200 focus:outline-none disabled:cursor-not-allowed"
                       >
                         {TRANSLATION_LANGUAGES.map((opt) => (
                           <option
@@ -419,6 +434,12 @@ export default function MovieDetailPage() {
                     </label>
                   </div>
                 </div>
+
+                {translationDisabled && (
+                  <p className="mt-2 text-xs text-amber-200/80">
+                    {t('detail.translationDisabledCleaning')}
+                  </p>
+                )}
 
                 {translationError && (
                   <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">

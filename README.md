@@ -1,60 +1,124 @@
 # DCIC-Flix26
+## Integrantes de la comisión: Franco Sassola - Micaela Cano
 
-Plataforma de catálogo, reseñas y recomendaciones de películas basada en microservicios (FastAPI, MongoDB, RabbitMQ, GraphQL y React).
+Plataforma de catálogo, reseñas y recomendaciones de películas basada en una arquitectura de microservicios con agentes LLM y un servidor MCP compartido.
 
-> **Importante:** Toda la arquitectura, reglas de trabajo, esquemas de MongoDB y convenciones de API están documentadas en 'AGENTS.md', leerlo antes de tocar o generar cualquier servicio.
-
----
-
-## Estado actual del proyecto
-
-### Listo y probado
-- **Infraestructura base (`compose.yaml`):** MongoDB (con carga automática del dataset en `./dataset`), RabbitMQ y redes aisladas (`frontend_net` y `backend_net`).
-- **Configuración:** `.env.example` con las variables estándar del proyecto y `AGENTS.md` como guía de contratos.
-- **`api-gateway` (puerto `8000`):** Puente único entre frontend y microservicios backend. Cuenta con interfaz GraphiQL para realizar queries a los microservicios de lectura. (`GET /graphql` `GET /health`).
-- **`catalog-service` (puerto `8001`):** Lectura de películas (`GET /movies`, `GET /movies/{movie_id}`, `GET /genres`, `GET /health`).
-- **`reviews-service` (puerto `8002`):** Lectura de reseñas y usuarios (`GET /reviews/movie/{movie_id}`, `GET /users`, `GET /health`).
-- **`recommendations-service` (puerto `8003`):** Motor de recomendaciones con enfoque simple para usuarios nuevos e hibrido para usuarios con historial de vistas o reseñas (`GET /recommendations/movie/{movie_id}`, `GET /users/{user_id}`, `GET /health`).
-- **`reviews-worker` (worker en segundo plano, sin puerto HTTP):** Consumidor asíncrono de la cola durable `user.reviews` en RabbitMQ (`pika` + `pymongo`). Valida `movie_id` (`ObjectId` válido), `user_id`, `rating` entero de `1` a `5` y `comment` opcional; realiza upsert idempotente en `reviews` por `(movie_id, user_id)` con `rating_imputed_by_llm: false` y fecha UTC; confirma con `basic_ack` tras persistir y publicar `review.persisted` en `system.events`, o descarta payloads inválidos con `requeue=False`.
-- **`frontend` (puerto `5173`):** Interfaz web desarrollada en React + Vite + Tailwind CSS conectada al `api-gateway` vía GraphQL para explorar el catálogo de películas, visualizar recomendaciones, consultar reseñas y enviar nuevas calificaciones.
-
-
-### Próximos pasos (en orden)
-4. `clean-agent` (puerto `8004`) — saneamiento del dataset y logs de auditoría (`/audit`).
-6. `translate-agent` (`8005`).
+El sistema combina React + Tailwind en el frontend, un `api-gateway` GraphQL como único punto de entrada, microservicios REST en Python (FastAPI), MongoDB para persistencia, RabbitMQ para mensajería asíncrona y agentes de IA para saneamiento del dataset y traducción bajo demanda.
 
 ---
 
-## Cómo levantar lo que está hecho (en local)
+## Arquitectura y servicios
 
-### 1. Variables de entorno
-Copiar `.env.example` como `.env` en la raíz del proyecto.
-- Ingresar una clave propia tanto para MONGO_PASS como para RABBITMQ_PASS.
+La red está dividida en `frontend_net` (solo `frontend` y `api-gateway`) y `backend_net` (servicios internos, agentes, MongoDB y RabbitMQ). El frontend se comunica exclusivamente con `api-gateway` vía GraphQL y nunca accede directamente a la base de datos ni al broker.
 
+| Servicio | Responsabilidad | Puerto |
+| --- | --- | --- |
+| `frontend` | Interfaz web (React + Vite + Tailwind). Catálogo, reseñas, recomendaciones, traducción y vista oculta `/audit`. | `5173` → `80` (expuesto) |
+| `api-gateway` | Único punto de entrada GraphQL (FastAPI + Strawberry). Enruta consultas a los microservicios y publica votos en RabbitMQ. | `8000` (expuesto) |
+| `catalog-service` | Consulta del catálogo de películas y géneros desde MongoDB. | `8001` (interno) |
+| `reviews-service` | Consulta de reseñas y usuarios, e integración con la mensajería de reseñas. | `8002` (interno) |
+| `recommendations-service` | Motor de recomendaciones en memoria (similitud de catálogo e historial de usuario). | `8003` (interno) |
+| `clean-agent` | Agente LLM de saneamiento inicial del dataset, imputación de calificaciones y auditoría (`/audit`). | `8004` (interno) |
+| `translate-agent` | Agente LLM de traducción on-demand de sinopsis y reseñas con caché en MongoDB vía MCP. | `8005` (interno) |
+| `mcp` | Servidor FastMCP (`streamable-http`) con tools tipadas e idempotentes sobre MongoDB para los agentes. | `8006` (interno) |
+| `mongo` | Base de datos MongoDB (`movies`, `reviews`, `audit_summary`, `audit_logs`, `system_status`). | `27017` (expuesto) |
+| `rabbitmq` | Broker de mensajes para eventos del sistema (`system.events`) y cola de reseñas (`user.reviews`). | `5672` / `15672` (expuestos) |
 
-### 2. Levantar MongoDB y RabbitMQ
-docker compose up -d
+---
 
-> **IMPORTANTE** Detener el servicio de Mongo en windows services.
+## Flujo de arranque (`CLEANING → INDEXING → READY`)
 
-### 3. Correr Microservicios actuales
-#### Api Gateway (http://localhost:8000/docs)
-python -m uvicorn app.main:app --app-dir api-gateway --host 0.0.0.0 --port 8000 --reload
+El ciclo de vida global del sistema se inicializa de forma automática sin pasos manuales:
 
-#### Catalog Service (http://localhost:8001/docs)
-python -m uvicorn app.main:app --app-dir catalog-service --host 0.0.0.0 --port 8001 --reload
+1. **Importación inicial:** Al levantar el stack con el volumen de MongoDB vacío, `mongo` ejecuta `./dataset` automáticamente para cargar el dataset crudo.
+2. **`CLEANING`:** `clean-agent` sanea películas y reseñas (normalización, deduplicación, limpieza de spam/huérfanas e imputación de calificaciones faltantes con LLM), registrando las métricas y el detalle en la auditoría (consultable en `/audit`). Al finalizar, actualiza el estado a `INDEXING` y publica el evento `data.cleaned`.
+3. **`INDEXING`:** Al recibir `data.cleaned`, `recommendations-service` precomputa las matrices de recomendación en memoria. Al terminar, pasa el estado a `READY` y publica `recommender.ready`.
+4. **`READY`:** El sistema queda operativo en su totalidad.
 
-#### Reviews Service (http://localhost:8002/docs)
-python -m uvicorn app.main:app --app-dir reviews-service --host 0.0.0.0 --port 8002 --reload
+**Disponibilidad progresiva en el frontend:**
+- Mientras el sistema no está en `READY`, se puede explorar el catálogo y leer reseñas previas.
+- La **traducción on-demand** (`es`, `pt`, `fr`, `de`, con caché persistido en MongoDB vía `mcp`) se habilita apenas finaliza la limpieza (`data_cleaned`).
+- Las **recomendaciones** y la **creación de nuevas reseñas/votos** se habilitan al alcanzar el estado `READY`.
+- Si los datos ya fueron limpiados previamente en el volumen `mongo_data` (`system_status.cleaned == true`), en reinicios posteriores `clean-agent` omite la limpieza y las llamadas al LLM.
 
-#### Recommendations Service (http://localhost:8003/docs)
-python -m uvicorn app.main:app --app-dir recommendations-service --host 0.0.0.0 --port 8003 --reload
+---
 
-#### Reviews Worker (consumidor RabbitMQ en segundo plano)
-python -m app.main
+## Estrategia Algorítmica del Sistema de Recomendación
 
-*(OPCIONAL -> Ejecutar desde la carpeta `reviews-worker` con el entorno virtual `.venv` activo y las variables `MONGO_URI`, `MONGO_DB` y `RABBITMQ_URL` apuntando a `localhost`.)*
+El servicio `recommendations-service` utiliza un **sistema de recomendación híbrido** que combina tres enfoques complementarios para adaptarse a la cantidad de información disponible de cada usuario.
 
-#### Frontend (http://localhost:5173)
-npm --prefix frontend install
-npm --prefix frontend run dev
+### 1. Filtrado Basado en Contenido (TF-IDF + Vecinos más Cercanos)
+Para detectar películas similares entre sí, el motor construye un perfil textual de cada título combinando **géneros** (mayor peso), **directores**, los **5 actores principales**, **título** y **sinopsis**.
+
+Con ese texto se calcula una matriz TF-IDF y se precalculan las **20 películas más cercanas** por similitud coseno para cada título. Esto permite resolver la sección de películas similares de forma instantánea y recomendar por afinidad temática incluso a películas sin reseñas.
+
+### 2. Filtrado Colaborativo (TruncatedSVD)
+A partir de las reseñas válidas (descartando el usuario anónimo y puntajes fuera de `1..5`), se arma una matriz usuario-película centrada en `3.0`: puntajes mayores a 3 suman afinidad positiva y menores a 3 restan.
+
+Sobre esa matriz se aplica **TruncatedSVD** para capturar patrones de gusto compartidos entre usuarios. Cuando llega una reseña nueva por RabbitMQ, el perfil del usuario se actualiza en memoria en tiempo real sin necesidad de reentrenar todo el modelo.
+
+### 3. Popularidad Bayesiana (Manejo de *Cold-Start*)
+Para usuarios sin historial y para el ranking general (`topMovies`), se usa el **rating ponderado de IMDb**. En lugar de ordenar solo por promedio, pondera el puntaje contra la cantidad de votos del catálogo (usando el percentil 70 como umbral), evitando que películas con muy pocos votos desplacen a títulos con respaldo sólido.
+
+### 4. Combinación Dinámica según el Historial
+El motor ajusta automáticamente cuánto pesa cada señal según cuántas reseñas tiene el usuario:
+
+* **0 reseñas:** recomienda 100% por popularidad bayesiana (*cold-start*).
+* **1 reseña:** recomienda 100% por contenido, evitando ruido colaborativo por falta de datos.
+* **2 o más reseñas:** el peso colaborativo crece de forma progresiva hasta un máximo del **65%**, manteniendo siempre al menos un **35%** de contenido para no perder coherencia temática.
+* **Desempate y filtrado:** se suma un **5%** de popularidad normalizada para desempatar candidatos equivalentes y se excluyen las películas que el usuario ya calificó.
+
+### 5. Por qué se eligió este enfoque
+* **Cubre todos los casos de *cold-start*:** funciona tanto para usuarios nuevos como para películas recién agregadas.
+* **Baja latencia:** el índice se construye una vez en memoria al arrancar, logrando respuestas muy rápidas.
+* **Actualización en vivo:** cada reseña nueva que llega por RabbitMQ impacta de inmediato en las recomendaciones del usuario sin bloquear el servicio.
+
+---
+
+## Requisitos previos
+
+- **Docker** y **Docker Compose** (Docker Desktop en Windows/macOS o Docker Engine + Compose plugin en Linux).
+- Una **API Key** válida del proveedor LLM configurado (por ejemplo, Google AI Studio para Gemini).
+
+---
+
+## Configuración (`.env`)
+
+1. Copiá el archivo de ejemplo en la raíz del proyecto:
+
+   ```bash
+   # Linux / macOS
+   cp .env.example .env
+   ```
+
+   ```powershell
+   # Windows (PowerShell)
+   Copy-Item .env.example .env
+   ```
+
+2. Editá `.env` y completá las variables obligatorias:
+
+   | Grupo | Variables obligatorias | Descripción |
+   | --- | --- | --- |
+   | **MongoDB** | `MONGO_USER`, `MONGO_PASS`, `MONGO_DB` | Credenciales de administrador y nombre de la base de datos. |
+   | **RabbitMQ** | `RABBITMQ_USER`, `RABBITMQ_PASS` | Credenciales del broker y del panel de administración. |
+   | **LLM** | `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | Proveedor (ej. `gemini`, `openai`), modelo y clave de API para `clean-agent` y `translate-agent`. |
+
+   > Si se configura `LLM_PROVIDER=openai` o `LLM_PROVIDER=openai-compatible`, definir también `LLM_BASE_URL` (ver `.env.example`). El resto de las variables ya cuenta con valores por defecto listos para Docker Compose. Incluye valores conservadores para el plan gratuito (LLM_MAX_ITEMS, LLM_CONCURRENCY, LLM_MAX_RETRIES) que pueden ajustarse según la cuota disponible.
+
+---
+
+## Cómo levantar el proyecto
+
+Un único comando:
+
+```bash
+docker compose up --build
+```
+
+### URLs de acceso
+
+- **Frontend:** http://localhost:5173
+- **Panel de auditoría (ruta oculta directa):** http://localhost:5173/audit
+- **API Gateway (GraphQL):** http://localhost:8000/graphql
+- **RabbitMQ Management:** http://localhost:15672 (ingresar con `RABBITMQ_USER` y `RABBITMQ_PASS`)

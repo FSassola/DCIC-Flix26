@@ -1,29 +1,33 @@
 services:
-  mongodb:
+  mongo:
     image: mongo:latest
+    container_name: dcic_mongodb
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASS}
-    container_name: dcic_mongodb
     ports:
       - "27017:27017"
     volumes:
       - ./dataset:/docker-entrypoint-initdb.d
       - mongo_data:/data/db
     networks:
-      - backend_net
+      backend_net:
+        aliases:
+          - mongodb
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
 
   rabbitmq:
-    image: rabbitmq:4.3.8-management
+    image: rabbitmq:3-management
+    container_name: dcic_rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
-    container_name: dcic_rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -33,7 +37,166 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  mcp:
+    build:
+      context: ./MCP
+    container_name: dcic_mcp
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8006
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  catalog-service:
+    build:
+      context: ./catalog-service
+    container_name: dcic_catalog_service
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  reviews-service:
+    build:
+      context: ./reviews-service
+    container_name: dcic_reviews_service
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  recommendations-service:
+    build:
+      context: ./recommendations-service
+    container_name: dcic_recommendations_service
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  clean-agent:
+    build:
+      context: ./clean-agent
+    container_name: dcic_clean_agent
+    env_file:
+      - .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASS}@mongo:27017/${MONGO_DB}?authSource=admin
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+      MCP_SERVER_URL: http://mcp:8006/mcp
+      CLEAN_AGENT_HOST: 0.0.0.0
+      CLEAN_AGENT_PORT: 8004
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mcp:
+        condition: service_started
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  translate-agent:
+    build:
+      context: ./translate-agent
+    container_name: dcic_translate_agent
+    env_file:
+      - .env
+    environment:
+      MCP_SERVER_URL: http://mcp:8006/mcp
+      TRANSLATE_AGENT_HOST: 0.0.0.0
+      TRANSLATE_AGENT_PORT: 8005
+    depends_on:
+      mcp:
+        condition: service_started
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+    container_name: dcic_api_gateway
+    env_file:
+      - .env
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+      CATALOG_SERVICE_URL: http://catalog-service:8001
+      REVIEWS_SERVICE_URL: http://reviews-service:8002
+      RECOMMENDATIONS_SERVICE_URL: http://recommendations-service:8003
+      CLEAN_AGENT_URL: http://clean-agent:8004
+      TRANSLATE_AGENT_URL: http://translate-agent:8005
+    ports:
+      - "8000:8000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      catalog-service:
+        condition: service_started
+      reviews-service:
+        condition: service_started
+      recommendations-service:
+        condition: service_started
+      clean-agent:
+        condition: service_started
+      translate-agent:
+        condition: service_started
+    networks:
+      - frontend_net
+      - backend_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000/graphql
+    container_name: dcic_frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_started
+    networks:
+      - frontend_net
+    restart: unless-stopped
 
 networks:
   frontend_net:

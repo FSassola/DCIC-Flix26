@@ -88,6 +88,7 @@ const TRANSLATIONS = {
       contentLanguageAria: 'Idioma del contenido',
       translationUnavailable: 'No se pudo obtener la traducción en este momento.',
       translationError: 'No se pudo traducir el contenido. Mostrando texto original.',
+      translationDisabledCleaning: 'Traducción disponible al finalizar la limpieza de datos.',
     },
     reviewForm: {
       title: 'Dejá tu reseña como {userId}',
@@ -209,6 +210,7 @@ const TRANSLATIONS = {
       contentLanguageAria: 'Content language',
       translationUnavailable: 'Could not fetch translation right now.',
       translationError: 'Could not translate content. Showing original text.',
+      translationDisabledCleaning: 'Translation will be available once data cleaning finishes.',
     },
     reviewForm: {
       title: 'Write a review as {userId}',
@@ -330,6 +332,7 @@ const TRANSLATIONS = {
       contentLanguageAria: 'Idioma do conteúdo',
       translationUnavailable: 'Não foi possível obter a tradução neste momento.',
       translationError: 'Não foi possível traduzir o conteúdo. Exibindo o texto original.',
+      translationDisabledCleaning: 'Tradução disponível ao finalizar a limpeza de dados.',
     },
     reviewForm: {
       title: 'Deixe sua avaliação como {userId}',
@@ -451,6 +454,7 @@ const TRANSLATIONS = {
       contentLanguageAria: 'Langue du contenu',
       translationUnavailable: 'Impossible d’obtenir la traduction pour le moment.',
       translationError: 'Impossible de traduire le contenu. Affichage du texte original.',
+      translationDisabledCleaning: 'Traduction disponible à la fin du nettoyage des données.',
     },
     reviewForm: {
       title: 'Laissez votre avis en tant que {userId}',
@@ -572,6 +576,7 @@ const TRANSLATIONS = {
       contentLanguageAria: 'Inhaltssprache',
       translationUnavailable: 'Übersetzung konnte derzeit nicht geladen werden.',
       translationError: 'Inhalt konnte nicht übersetzt werden. Originaltext wird angezeigt.',
+      translationDisabledCleaning: 'Übersetzung verfügbar, sobald die Datenbereinigung abgeschlossen ist.',
     },
     reviewForm: {
       title: 'Bewertung schreiben als {userId}',
