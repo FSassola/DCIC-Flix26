@@ -64,19 +64,19 @@ A partir de las reseñas válidas (descartando el usuario anónimo y puntajes fu
 
 Sobre esa matriz se aplica **TruncatedSVD** para capturar patrones de gusto compartidos entre usuarios. Cuando llega una reseña nueva por RabbitMQ, el perfil del usuario se actualiza en memoria en tiempo real sin necesidad de reentrenar todo el modelo.
 
-### 3. Popularidad Bayesiana (Manejo de *Cold-Start*)
+### 3. Recomendador Simple
 Para usuarios sin historial y para el ranking general (`topMovies`), se usa el **rating ponderado de IMDb**. En lugar de ordenar solo por promedio, pondera el puntaje contra la cantidad de votos del catálogo (usando el percentil 70 como umbral), evitando que películas con muy pocos votos desplacen a títulos con respaldo sólido.
 
 ### 4. Combinación Dinámica según el Historial
 El motor ajusta automáticamente cuánto pesa cada señal según cuántas reseñas tiene el usuario:
 
-* **0 reseñas:** recomienda 100% por popularidad bayesiana (*cold-start*).
+* **0 reseñas:** recomienda 100% por recomendación simple.
 * **1 reseña:** recomienda 100% por contenido, evitando ruido colaborativo por falta de datos.
 * **2 o más reseñas:** el peso colaborativo crece de forma progresiva hasta un máximo del **65%**, manteniendo siempre al menos un **35%** de contenido para no perder coherencia temática.
 * **Desempate y filtrado:** se suma un **5%** de popularidad normalizada para desempatar candidatos equivalentes y se excluyen las películas que el usuario ya calificó.
 
 ### 5. Por qué se eligió este enfoque
-* **Cubre todos los casos de *cold-start*:** funciona tanto para usuarios nuevos como para películas recién agregadas.
+* **Manejo de usuarios nuevos y antiguos:** funciona tanto para usuarios nuevos de los cuales no se tiene información como para usuarios con reseñas, sin importar la cantidad de estas.
 * **Baja latencia:** el índice se construye una vez en memoria al arrancar, logrando respuestas muy rápidas.
 * **Actualización en vivo:** cada reseña nueva que llega por RabbitMQ impacta de inmediato en las recomendaciones del usuario sin bloquear el servicio.
 
