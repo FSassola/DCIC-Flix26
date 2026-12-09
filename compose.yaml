@@ -5,8 +5,8 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASS}
-    ports:
-      - "27017:27017"
+    expose:
+      - "27017"
     volumes:
       - ./dataset:/docker-entrypoint-initdb.d
       - mongo_data:/data/db
@@ -29,8 +29,9 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
     ports:
-      - "5672:5672"
       - "15672:15672"
+    expose:
+      - "5672"
     networks:
       - backend_net
     healthcheck:

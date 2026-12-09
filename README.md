@@ -21,8 +21,8 @@ La red está dividida en `frontend_net` (solo `frontend` y `api-gateway`) y `bac
 | `clean-agent` | Agente LLM de saneamiento inicial del dataset, imputación de calificaciones y auditoría (`/audit`). | `8004` (interno) |
 | `translate-agent` | Agente LLM de traducción on-demand de sinopsis y reseñas con caché en MongoDB vía MCP. | `8005` (interno) |
 | `mcp` | Servidor FastMCP (`streamable-http`) con tools tipadas e idempotentes sobre MongoDB para los agentes. | `8006` (interno) |
-| `mongo` | Base de datos MongoDB (`movies`, `reviews`, `audit_summary`, `audit_logs`, `system_status`). | `27017` (expuesto) |
-| `rabbitmq` | Broker de mensajes para eventos del sistema (`system.events`) y cola de reseñas (`user.reviews`). | `5672` / `15672` (expuestos) |
+| `mongo` | Base de datos MongoDB (`movies`, `reviews`, `audit_summary`, `audit_logs`, `system_status`). | `27017` (interno) |
+| `rabbitmq` | Broker de mensajes para eventos del sistema (`system.events`) y cola de reseñas (`user.reviews`). | `5672` (interno) / `15672` (expuesto) |
 
 ---
 
