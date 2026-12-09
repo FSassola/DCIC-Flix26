@@ -73,7 +73,7 @@ app = create_app()
 
 
 def main() -> None:
-    cfg = load_settings()
+    cfg: Settings = app.state.settings
     uvicorn.run(app, host=cfg.host, port=cfg.port)
 
 

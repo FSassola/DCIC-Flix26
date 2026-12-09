@@ -20,3 +20,7 @@ def _serialize_value(value: Any) -> Any:
 
 def serialize_review(document: dict[str, Any]) -> dict[str, Any]:
     return _serialize_value(document)
+
+
+def serialize_user(document: dict[str, Any]) -> dict[str, Any]:
+    return _serialize_value(document)

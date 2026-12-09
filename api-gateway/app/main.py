@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
 
-from app.config import RECOMMENDATIONS_SERVICE_URL
+from app.config import CLEAN_AGENT_URL
 from app.messaging import SystemEventsConsumer, SystemState
 from app.routes import router as health_router
 from app.schema import schema
@@ -23,20 +23,27 @@ async def _sync_warm_start(
 ) -> None:
     try:
         response = await http_client.get(
-            f"{RECOMMENDATIONS_SERVICE_URL}/health",
+            f"{CLEAN_AGENT_URL}/status",
             timeout=5.0,
         )
         if response.status_code == 200:
             data = response.json()
-            if isinstance(data, dict) and data.get("ready") is True:
-                system_state.sync_from_recommender_health(True)
+            if isinstance(data, dict):
+                cleaned = bool(data.get("cleaned")) or data.get("state") in ("INDEXING", "READY")
+                recommender_ready = (
+                    bool(data.get("recommender_ready")) or data.get("state") == "READY"
+                )
+                system_state.sync_from_status(
+                    cleaned=cleaned,
+                    recommender_ready=recommender_ready,
+                )
                 logger.info(
-                    "Warm start detected: recommendations-service is ready; "
-                    "system state synchronized to READY."
+                    "Initial system state synchronized from clean-agent: %s",
+                    system_state.state,
                 )
     except Exception as exc:
         logger.warning(
-            "Could not synchronize warm-start state with recommendations-service: %s",
+            "Could not synchronize initial system state with clean-agent: %s",
             exc,
         )
 

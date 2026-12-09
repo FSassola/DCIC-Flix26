@@ -11,10 +11,11 @@ Este proyecto se construye de a un servicio por vez. Al recibir una tarea:
 3. reviews-service.
 4. recommendations-service.
 5. reviews-worker.
-6. clean-agent.
-7. api-gateway.
-8. Frontend.
-9. translate-agent.
+6. MCP
+7. clean-agent.
+8. api-gateway.
+9. Frontend.
+10. translate-agent.
 
 ## Reglas técnicas y de calidad
 - Cada microservicio vive en su propia carpeta y mantiene su propio requirements.txt (o package.json). No compartir código acoplado fuera de su directorio.
@@ -48,8 +49,8 @@ Este proyecto se construye de a un servicio por vez. Al recibir una tarea:
 
 ## Propiedad de datos en MongoDB
 Aunque los servicios comparten la misma base de MongoDB, cada colección tiene dueños claros de escritura para evitar acoplamiento accidental:
-- `movies`: escribe solo `clean-agent` (durante el saneamiento, directamente o vía tools curadas de `MCP/`). Resto de los servicios: solo lectura.
-- `reviews`: escriben `clean-agent` (saneamiento inicial) y `reviews-worker` (nuevos votos/reseñas). `reviews-service` y `recommendations-service`: solo lectura.
+- `movies`: escriben `clean-agent` (durante el saneamiento, directamente o vía tools curadas de `MCP/`) y `translate-agent` únicamente sobre el caché `translations.<lang>` vía `MCP/` (`save_movie_translations`). Resto de los servicios: solo lectura.
+- `reviews`: escriben `clean-agent` (saneamiento inicial), `reviews-worker` (nuevos votos/reseñas) y `translate-agent` únicamente sobre el caché `translations.<lang>` vía `MCP/` (`save_movie_translations`). `reviews-service` y `recommendations-service`: solo lectura.
 - `audit_summary` y `audit_logs`: escribe solo `clean-agent` (directamente o vía tools de auditoría de `MCP/`).
 - `system_status`: `clean-agent` actualiza `CLEANING → INDEXING` y `cleaned`; `recommendations-service` actualiza `INDEXING → READY` y `recommender_ready`.
 
@@ -151,7 +152,8 @@ Todos los servicios leen su configuración desde estas variables, los valores re
   "rated": "string | null",
   "released": "ISODate | null",
   "poster": "string | null (URL)",
-  "imdb": { "rating": "float | null", "votes": "int | null", "id": "int | null" }
+  "imdb": { "rating": "float | null", "votes": "int | null", "id": "int | null" },
+  "translations": { "<lang>": { "plot": "string", "fullplot": "string" } }
 }
 
 ## Esquema de MongoDB para 'reviews' luego de saneamiento de los datos
@@ -164,7 +166,8 @@ Todos los servicios leen su configuración desde estas variables, los valores re
   "rating": "int (estricto entre 1 y 5)",
   "comment": "string",
   "date": "ISODate",
-  "rating_imputed_by_llm": false
+  "rating_imputed_by_llm": false,
+  "translations": { "<lang>": "string" }
 }
 
 ## Esquemas de resumen y logs de auditoría para /audit
@@ -242,6 +245,9 @@ Todos los servicios leen su configuración desde estas variables, los valores re
   - `record_audit_event`: registra eventos en `audit_logs` con `before`, `after`, `reason`, `source`, `model` e `idempotency_key` opcional.
   - `query_audit_logs`: consulta paginada y determinística (`timestamp` desc, `_id` desc) con filtros por colección, acción, campo, documento, fuente o modelo.
   - `get_audit_summary` / `update_audit_summary`: consulta y actualización/incremento atómico de las métricas agregadas en `audit_summary` (`_id: "latest"`).
+- **Traducción y caché (`translate-agent`):**
+  - `get_movie_translation_bundle`: obtiene sinopsis completas (`plot`, `fullplot`, sin truncar) y hasta `review_limit` reseñas con comentario no vacío (`date` desc, `_id` desc) junto con las traducciones cacheadas en `translations.<lang>`.
+  - `save_movie_translations`: persiste traducciones cacheadas en `movies` (`translations.<lang>.plot` y/o `translations.<lang>.fullplot`) y en `reviews` (`translations.<lang>`), validando formato de idioma ISO corto (`^[a-z]{2}(-[a-z]{2})?$`) y pertenencia de cada reseña a `movie_id`.
 
 ### Cómo levantarlo y consumirlo
 - **Ejecución local (Streamable HTTP para microservicios):**
@@ -260,4 +266,4 @@ Todos los servicios leen su configuración desde estas variables, los valores re
 - **Contexto acotado:** los agentes deben consumir las proyecciones compactas y respetar los límites de página (`MCP_MAX_LIMIT`) y texto (`MCP_MAX_TEXT_CHARS`); nunca solicitar documentos completos innecesarios al LLM.
 - **Protección de visitantes anónimos (`usr_0000`):** las reseñas con `user_id == "usr_0000"` (`anonymous`) representan visitantes anónimos válidos independientes. Ningún agente ni tool puede eliminarlas por ser anónimas ni fusionarlas como duplicados de un único usuario.
 - **Idempotencia y trazabilidad:** toda corrección aplicada por agentes debe ser idempotente y registrar `reason`, `source` y `model` (cuando intervenga un LLM) en `audit_logs`.
-- **Propiedad de escritura:** los agentes de solo lectura (como `translate-agent`) deben invocar únicamente tools de consulta; solo `clean-agent` debe invocar las tools de mutación y auditoría.
+- **Propiedad de escritura:** `clean-agent` invoca las tools de mutación curada y auditoría; `translate-agent` invoca tools de consulta y únicamente `save_movie_translations` para escribir en el caché `translations.<lang>`, sin alterar campos curados ni registros de auditoría.

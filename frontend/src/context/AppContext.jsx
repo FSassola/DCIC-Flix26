@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchSystemStatus } from '../api/graphql';
+import { fetchSystemStatus, fetchUserProfile } from '../api/graphql';
 import { SUPPORTED_LANGUAGES, translate } from '../i18n/translations';
 
 const USER_STORAGE_KEY = 'dcic_flix_user_id';
@@ -11,7 +11,7 @@ export function formatUserId(num) {
   return `usr_${String(num).padStart(4, '0')}`;
 }
 
-export function isValidUserId(value) {
+function isValidUserId(value) {
   if (typeof value !== 'string') return false;
   const match = VALID_USER_REGEX.exec(value.trim());
   if (!match) return false;
@@ -43,6 +43,7 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [userId, setUserIdState] = useState(getInitialUserId);
+  const [userNameCache, setUserNameCache] = useState({});
   const [language, setLanguageState] = useState(getInitialLanguage);
   const [systemStatus, setSystemStatus] = useState({
     state: 'CLEANING',
@@ -80,6 +81,28 @@ export function AppProvider({ children }) {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    if (Object.prototype.hasOwnProperty.call(userNameCache, userId)) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+
+    fetchUserProfile(userId, { signal: controller.signal })
+      .then((profile) => {
+        const resolvedName =
+          typeof profile?.userName === 'string' && profile.userName.trim()
+            ? profile.userName.trim()
+            : null;
+        setUserNameCache((prev) => ({ ...prev, [userId]: resolvedName }));
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return;
+      });
+
+    return () => controller.abort();
+  }, [userId, userNameCache]);
 
   const removeToast = useCallback((id) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
@@ -142,9 +165,14 @@ export function AppProvider({ children }) {
 
   const t = useCallback((key, params) => translate(language, key, params), [language]);
 
+  const userName = userNameCache[userId] ?? null;
+  const userDisplayName = userName || userId;
+
   const value = useMemo(
     () => ({
       userId,
+      userName,
+      userDisplayName,
       setUserId,
       language,
       setLanguage,
@@ -154,7 +182,19 @@ export function AppProvider({ children }) {
       removeToast,
       t,
     }),
-    [userId, setUserId, language, setLanguage, systemStatus, toasts, addToast, removeToast, t],
+    [
+      userId,
+      userName,
+      userDisplayName,
+      setUserId,
+      language,
+      setLanguage,
+      systemStatus,
+      toasts,
+      addToast,
+      removeToast,
+      t,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

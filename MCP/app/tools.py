@@ -38,6 +38,7 @@ AuditAction = Literal[
 
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _ALPHA_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_LANG_CODE_RE = re.compile(r"^[a-z]{2}(-[a-z]{2})?$")
 _ENGLISH_HINT_WORDS: frozenset[str] = frozenset(
     {
         "the",
@@ -263,6 +264,21 @@ class ReviewCuratedUpdate(BaseModel):
         return value.strip()
 
 
+class ReviewTranslationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    review_id: str
+    comment: str
+
+    @field_validator("comment")
+    @classmethod
+    def validate_comment(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("comment cannot be empty")
+        return cleaned
+
+
 def _parse_iso_datetime(raw: str, field_name: str) -> datetime:
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError(f"{field_name} must be a non-empty ISO 8601 datetime string")
@@ -301,6 +317,17 @@ def _validate_page(page: int) -> int:
     if page < 1:
         raise ValueError("page must be >= 1")
     return page
+
+
+def _normalize_lang(lang: str) -> str:
+    if not isinstance(lang, str):
+        raise ValueError("target_lang must be a string")
+    normalized = lang.strip().lower()
+    if not _LANG_CODE_RE.match(normalized):
+        raise ValueError(
+            f"Invalid language code {lang!r}; expected short ISO format like 'es', 'pt', or 'es-ar'"
+        )
+    return normalized
 
 
 def is_useful_english_comment(comment: Any, min_chars: int = 10) -> bool:
@@ -393,6 +420,39 @@ def _write_audit_entry(
 
     inserted = col.insert_one(entry)
     return str(inserted.inserted_id), True
+
+
+def _compute_curated_diff(
+    existing: dict[str, Any],
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, Any, Any]]]:
+    changed_fields: dict[str, Any] = {}
+    audit_diffs: list[tuple[str, Any, Any]] = []
+    for field_name, new_val in payload.items():
+        old_val = existing.get(field_name)
+        if _normalize_comparable(old_val) != _normalize_comparable(new_val):
+            changed_fields[field_name] = new_val
+            audit_diffs.append((field_name, old_val, new_val))
+    return changed_fields, audit_diffs
+
+
+def _validate_metric_updates(
+    values: dict[str, int],
+    allowed_keys: set[str],
+    *,
+    label: str,
+    skip_zero: bool = False,
+) -> dict[str, int]:
+    ops: dict[str, int] = {}
+    for key, val in values.items():
+        if key not in allowed_keys:
+            raise ValueError(f"Unknown audit metric key: {key!r}")
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise ValueError(f"{label} for {key} must be a non-negative int")
+        if skip_zero and val == 0:
+            continue
+        ops[f"metrics.{key}"] = val
+    return ops
 
 
 def register_tools(
@@ -671,13 +731,7 @@ def register_tools(
             merged_imdb.update(raw_payload["imdb"])
             raw_payload["imdb"] = merged_imdb
 
-        changed_fields: dict[str, Any] = {}
-        audit_diffs: list[tuple[str, Any, Any]] = []
-        for field_name, new_val in raw_payload.items():
-            old_val = existing.get(field_name)
-            if _normalize_comparable(old_val) != _normalize_comparable(new_val):
-                changed_fields[field_name] = new_val
-                audit_diffs.append((field_name, old_val, new_val))
+        changed_fields, audit_diffs = _compute_curated_diff(existing, raw_payload)
 
         if not changed_fields:
             return {
@@ -739,13 +793,7 @@ def register_tools(
         if "date" in raw_payload and raw_payload["date"] is not None:
             raw_payload["date"] = _parse_iso_datetime(raw_payload["date"], "date")
 
-        changed_fields: dict[str, Any] = {}
-        audit_diffs: list[tuple[str, Any, Any]] = []
-        for field_name, new_val in raw_payload.items():
-            old_val = existing.get(field_name)
-            if _normalize_comparable(old_val) != _normalize_comparable(new_val):
-                changed_fields[field_name] = new_val
-                audit_diffs.append((field_name, old_val, new_val))
+        changed_fields, audit_diffs = _compute_curated_diff(existing, raw_payload)
 
         is_anonymous = existing.get("user_id") == "usr_0000"
         if not changed_fields:
@@ -889,25 +937,20 @@ def register_tools(
     ) -> dict[str, Any]:
         """Update or increment aggregated /audit metrics on audit_summary ('latest')."""
         allowed_keys = set(AUDIT_METRIC_KEYS)
-        inc_ops: dict[str, int] = {}
-        set_ops: dict[str, Any] = {}
-
-        if increments:
-            for key, delta in increments.items():
-                if key not in allowed_keys:
-                    raise ValueError(f"Unknown audit metric key: {key!r}")
-                if isinstance(delta, bool) or not isinstance(delta, int) or delta < 0:
-                    raise ValueError(f"Increment for {key} must be a non-negative int")
-                if delta > 0:
-                    inc_ops[f"metrics.{key}"] = delta
-
-        if set_metrics:
-            for key, value in set_metrics.items():
-                if key not in allowed_keys:
-                    raise ValueError(f"Unknown audit metric key: {key!r}")
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                    raise ValueError(f"Metric value for {key} must be a non-negative int")
-                set_ops[f"metrics.{key}"] = value
+        inc_ops = (
+            _validate_metric_updates(
+                increments, allowed_keys, label="Increment", skip_zero=True
+            )
+            if increments
+            else {}
+        )
+        set_ops: dict[str, Any] = (
+            _validate_metric_updates(
+                set_metrics, allowed_keys, label="Metric value"
+            )
+            if set_metrics
+            else {}
+        )
 
         overlap = set((increments or {}).keys()) & set((set_metrics or {}).keys())
         if overlap:
@@ -943,3 +986,144 @@ def register_tools(
         """Read global system lifecycle state from system_status ('global')."""
         doc = system_status_collection(db_provider()).find_one({"_id": "global"})
         return serialize_system_status(doc)
+
+    @mcp.tool()
+    def get_movie_translation_bundle(
+        movie_id: str,
+        target_lang: str,
+        review_limit: int = 20,
+    ) -> dict[str, Any]:
+        """Fetch full movie synopses, recent reviews, and cached translations for target_lang."""
+        oid = parse_object_id(movie_id, "movie_id")
+        lang = _normalize_lang(target_lang)
+        clamped_limit = _clamp_limit(review_limit, settings)
+
+        db = db_provider()
+        movie_doc = movies_collection(db).find_one(
+            {"_id": oid},
+            {
+                "_id": 1,
+                "title": 1,
+                "plot": 1,
+                "fullplot": 1,
+                f"translations.{lang}": 1,
+            },
+        )
+        if movie_doc is None:
+            return {"found": False, "movie": None, "reviews": []}
+
+        movie_translations = movie_doc.get("translations")
+        lang_movie_tr = (
+            movie_translations.get(lang)
+            if isinstance(movie_translations, dict)
+            else None
+        )
+        translated_plot = (
+            lang_movie_tr.get("plot")
+            if isinstance(lang_movie_tr, dict)
+            and isinstance(lang_movie_tr.get("plot"), str)
+            else None
+        )
+        translated_fullplot = (
+            lang_movie_tr.get("fullplot")
+            if isinstance(lang_movie_tr, dict)
+            and isinstance(lang_movie_tr.get("fullplot"), str)
+            else None
+        )
+
+        review_cursor = (
+            reviews_collection(db)
+            .find(
+                {
+                    "movie_id": oid,
+                    "comment": {"$type": "string", "$regex": r"\S"},
+                },
+                {
+                    "_id": 1,
+                    "comment": 1,
+                    f"translations.{lang}": 1,
+                },
+            )
+            .sort([("date", -1), ("_id", -1)])
+            .limit(clamped_limit)
+        )
+
+        reviews_bundle: list[dict[str, Any]] = []
+        for rev_doc in review_cursor:
+            rev_translations = rev_doc.get("translations")
+            translated_comment = (
+                rev_translations.get(lang)
+                if isinstance(rev_translations, dict)
+                else None
+            )
+            reviews_bundle.append(
+                {
+                    "review_id": str(rev_doc["_id"]),
+                    "original_comment": rev_doc.get("comment") or "",
+                    "translated_comment": (
+                        translated_comment
+                        if isinstance(translated_comment, str)
+                        else None
+                    ),
+                }
+            )
+
+        return {
+            "found": True,
+            "lang": lang,
+            "movie": {
+                "movie_id": str(movie_doc["_id"]),
+                "title": movie_doc.get("title") or "",
+                "original_plot": movie_doc.get("plot") or "",
+                "original_fullplot": movie_doc.get("fullplot") or "",
+                "translated_plot": translated_plot,
+                "translated_fullplot": translated_fullplot,
+            },
+            "reviews": reviews_bundle,
+        }
+
+    @mcp.tool()
+    def save_movie_translations(
+        movie_id: str,
+        target_lang: str,
+        plot: Optional[str] = None,
+        fullplot: Optional[str] = None,
+        review_translations: Optional[list[ReviewTranslationInput]] = None,
+    ) -> dict[str, Any]:
+        """Persist translated movie synopses and review comments in MongoDB translation cache."""
+        oid = parse_object_id(movie_id, "movie_id")
+        lang = _normalize_lang(target_lang)
+        db = db_provider()
+
+        movie_set: dict[str, str] = {}
+        if plot is not None and plot.strip():
+            movie_set[f"translations.{lang}.plot"] = plot.strip()
+        if fullplot is not None and fullplot.strip():
+            movie_set[f"translations.{lang}.fullplot"] = fullplot.strip()
+
+        movie_updated = False
+        if movie_set:
+            res = movies_collection(db).update_one(
+                {"_id": oid},
+                {"$set": movie_set},
+            )
+            movie_updated = res.matched_count > 0
+
+        reviews_updated = 0
+        if review_translations:
+            rev_col = reviews_collection(db)
+            for item in review_translations:
+                rev_oid = parse_object_id(item.review_id, "review_id")
+                res = rev_col.update_one(
+                    {"_id": rev_oid, "movie_id": oid},
+                    {"$set": {f"translations.{lang}": item.comment}},
+                )
+                if res.matched_count > 0:
+                    reviews_updated += 1
+
+        return {
+            "movie_id": str(oid),
+            "lang": lang,
+            "movie_updated": movie_updated,
+            "reviews_updated": reviews_updated,
+        }

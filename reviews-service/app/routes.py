@@ -3,7 +3,7 @@ from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Query
 from pymongo import ASCENDING, DESCENDING
 from app.database import get_reviews_collection
-from app.serializers import serialize_review
+from app.serializers import serialize_review, serialize_user
 
 ANONYMOUS_USER_ID = "usr_0000"
 
@@ -53,6 +53,7 @@ def list_users() -> list[dict[str, Any]]:
                 "user_id": {"$exists": True, "$nin": [None, "", ANONYMOUS_USER_ID]}
             }
         },
+        {"$sort": {"user_id": ASCENDING, "date": DESCENDING, "_id": DESCENDING}},
         {
             "$group": {
                 "_id": "$user_id",
@@ -68,4 +69,22 @@ def list_users() -> list[dict[str, Any]]:
             }
         },
     ]
-    return list(collection.aggregate(pipeline))
+    return [serialize_user(doc) for doc in collection.aggregate(pipeline)]
+
+
+@router.get("/users/{user_id}")
+def get_user(user_id: str) -> dict[str, Any]:
+    collection = get_reviews_collection()
+    doc = collection.find_one(
+        {
+            "user_id": user_id,
+            "user_name": {"$type": "string", "$regex": r"\S"},
+        },
+        projection={"_id": 0, "user_name": 1},
+    )
+    return serialize_user(
+        {
+            "user_id": user_id,
+            "user_name": doc["user_name"] if doc else None,
+        }
+    )

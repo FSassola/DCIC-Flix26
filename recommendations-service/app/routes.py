@@ -3,7 +3,7 @@ from typing import Any
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Query
 
-from app.recommender import engine
+from app.recommender import TOP_K_NEIGHBORS, engine
 
 router = APIRouter()
 
@@ -16,7 +16,7 @@ def health() -> dict[str, Any]:
 @router.get("/recommendations/movie/{movie_id}")
 def recommendations_for_movie(
     movie_id: str,
-    limit: int = Query(default=10, ge=1, le=100),
+    limit: int = Query(default=10, ge=1, le=TOP_K_NEIGHBORS),
 ) -> list[dict[str, Any]]:
     if not ObjectId.is_valid(movie_id):
         raise HTTPException(status_code=400, detail="Invalid movie_id format")

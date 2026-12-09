@@ -20,6 +20,7 @@ def list_movies(
     limit: int = Query(20, ge=1, le=100),
     genre: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    year: Optional[int] = Query(None),
 ) -> dict[str, Any]:
     collection = get_movies_collection()
 
@@ -28,6 +29,8 @@ def list_movies(
         query["genres"] = genre.strip()
     if search and search.strip():
         query["title"] = {"$regex": re.escape(search.strip()), "$options": "i"}
+    if year is not None:
+        query["year"] = year
 
     total = collection.count_documents(query)
     skip = (page - 1) * limit

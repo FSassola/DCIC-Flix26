@@ -11,10 +11,11 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.neighbors import NearestNeighbors
 
-from app.serializers import normalize_string_list, safe_float, safe_int, serialize_movie
+from app.serializers import safe_float, safe_int, serialize_movie
 
 logger = logging.getLogger(__name__)
 
+ANONYMOUS_USER_ID = "usr_0000"
 TOP_K_NEIGHBORS = 20
 NEIGHBOR_BATCH_SIZE = 512
 MAX_TFIDF_FEATURES = 15000
@@ -37,14 +38,7 @@ def _slug_tokens(values: list[str], max_items: int | None = None) -> list[str]:
 
 
 def _parse_valid_rating(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        return None
-    if math.isnan(parsed) or math.isinf(parsed):
-        return None
+    parsed = safe_float(value, default=-1.0)
     if parsed < 1.0 or parsed > 5.0:
         return None
     return parsed
@@ -112,9 +106,9 @@ class RecommendationEngine:
             serialized = serialize_movie(doc)
             serialized_movies.append(serialized)
 
-            genres = normalize_string_list(doc.get("genres"))
-            cast = normalize_string_list(doc.get("cast"))
-            directors = normalize_string_list(doc.get("directors"))
+            genres = serialized["genres"]
+            cast = serialized["cast"]
+            directors = serialized["directors"]
 
             imdb = doc.get("imdb") if isinstance(doc.get("imdb"), dict) else {}
             rating = max(0.0, safe_float(imdb.get("rating"), 0.0))
@@ -260,18 +254,21 @@ class RecommendationEngine:
                 row_indices = indices[offset]
                 row_distances = distances[offset]
 
-                pos = 0
-                for nbr_idx, dist in zip(row_indices, row_distances):
-                    if nbr_idx == movie_idx:
-                        continue
-                    sim = 1.0 - float(dist)
+                candidates = sorted(
+                    (
+                        (float(dist), int(nbr_idx))
+                        for nbr_idx, dist in zip(row_indices, row_distances)
+                        if nbr_idx != movie_idx
+                    ),
+                    key=lambda item: (item[0], item[1]),
+                )
+
+                for pos, (dist, nbr_idx) in enumerate(candidates[:k]):
+                    sim = 1.0 - dist
                     if math.isnan(sim) or math.isinf(sim):
                         sim = 0.0
-                    top_k_indices[movie_idx, pos] = int(nbr_idx)
+                    top_k_indices[movie_idx, pos] = nbr_idx
                     top_k_sims[movie_idx, pos] = max(0.0, min(1.0, sim))
-                    pos += 1
-                    if pos == k:
-                        break
 
         return top_k_indices, top_k_sims
 
@@ -287,7 +284,7 @@ class RecommendationEngine:
             if raw_user is None:
                 continue
             user_id = str(raw_user).strip()
-            if not user_id:
+            if not user_id or user_id == ANONYMOUS_USER_ID:
                 continue
 
             raw_movie = rev.get("movie_id")
@@ -353,7 +350,7 @@ class RecommendationEngine:
             return False
 
         clean_user = str(user_id).strip() if user_id is not None else ""
-        if not clean_user:
+        if not clean_user or clean_user == ANONYMOUS_USER_ID:
             return False
 
         movie_idx = state.movie_id_to_idx.get(str(movie_id))
@@ -438,8 +435,9 @@ class RecommendationEngine:
             + POPULARITY_TIEBREAK_WEIGHT * state.popularity_scores
         )
 
+        rated_indices = np.fromiter(history.keys(), dtype=np.int32, count=n_rated)
+
         if collab_weight > 0.0 and state.item_factors is not None:
-            rated_indices = np.fromiter(history.keys(), dtype=np.int32, count=n_rated)
             centered_weights = np.fromiter(
                 (r - 3.0 for r in history.values()), dtype=np.float32, count=n_rated
             )
@@ -451,24 +449,18 @@ class RecommendationEngine:
                     collab_scores /= max_collab
                 final_scores += collab_weight * collab_scores
 
-        seen_indices = np.fromiter(history.keys(), dtype=np.int32, count=n_rated)
-        final_scores[seen_indices] = -np.inf
+        final_scores[rated_indices] = -np.inf
 
         available = n_movies - n_rated
         if available <= 0:
             return []
 
         k = min(limit, available)
-        if k < n_movies:
-            candidate_idx = np.argpartition(final_scores, -k)[-k:]
-        else:
-            candidate_idx = np.arange(n_movies, dtype=np.int32)
-
-        ordered = sorted(
-            (int(i) for i in candidate_idx if np.isfinite(final_scores[i])),
-            key=lambda i: (-float(final_scores[i]), i),
-        )
-        return [state.movies[i] for i in ordered[:k]]
+        ranked_indices = np.argsort(-final_scores, kind="stable")
+        ordered = [
+            int(i) for i in ranked_indices[:k] if np.isfinite(final_scores[i])
+        ]
+        return [state.movies[i] for i in ordered]
 
 
 engine = RecommendationEngine()

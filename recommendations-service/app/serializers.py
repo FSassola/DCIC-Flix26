@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import math
 from typing import Any
 
@@ -50,7 +50,10 @@ def safe_int(value: Any, default: int = 0) -> int:
 def _serialize_value(value: Any) -> Any:
     if isinstance(value, ObjectId):
         return str(value)
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime):
+        dt = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return dt.isoformat()
+    if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, np.floating):
         val = float(value)

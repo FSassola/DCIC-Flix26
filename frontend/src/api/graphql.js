@@ -4,12 +4,9 @@
  * el mantenimiento y ajuste de campos según el esquema Strawberry del API Gateway.
  */
 
-export const GRAPHQL_URL =
-  import.meta.env.VITE_GRAPHQL_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:8000/graphql';
+const GRAPHQL_URL = import.meta.env.VITE_API_URL;
 
-export class GraphQLRequestError extends Error {
+class GraphQLRequestError extends Error {
   constructor(message, { errors = [], status = null } = {}) {
     super(message);
     this.name = 'GraphQLRequestError';
@@ -25,7 +22,10 @@ export class GraphQLRequestError extends Error {
  * @param {{ signal?: AbortSignal, allowPartialData?: boolean }} [options]
  * @returns {Promise<any>}
  */
-export async function graphqlRequest(query, variables = {}, options = {}) {
+async function graphqlRequest(query, variables = {}, options = {}) {
+  if (!GRAPHQL_URL) {
+    throw new GraphQLRequestError('Missing VITE_API_URL environment variable');
+  }
   const { signal, allowPartialData = false } = options;
 
   const response = await fetch(GRAPHQL_URL, {
@@ -74,7 +74,7 @@ export async function graphqlRequest(query, variables = {}, options = {}) {
 // ============================================================================
 
 /** Estado global del sistema (CLEANING -> INDEXING -> READY) */
-export const SYSTEM_STATUS_QUERY = /* GraphQL */ `
+const SYSTEM_STATUS_QUERY = /* GraphQL */ `
   query SystemStatus {
     systemStatus {
       state
@@ -86,14 +86,24 @@ export const SYSTEM_STATUS_QUERY = /* GraphQL */ `
 `;
 
 /** Lista alfabética de todos los géneros disponibles en el catálogo */
-export const GENRES_QUERY = /* GraphQL */ `
+const GENRES_QUERY = /* GraphQL */ `
   query Genres {
     genres
   }
 `;
 
+/** Perfil básico (nombre) de un usuario activo */
+const USER_PROFILE_QUERY = /* GraphQL */ `
+  query UserProfile($userId: String!) {
+    userProfile(userId: $userId) {
+      userId
+      userName
+    }
+  }
+`;
+
 /** Top películas globales */
-export const TOP_MOVIES_QUERY = /* GraphQL */ `
+const TOP_MOVIES_QUERY = /* GraphQL */ `
   query TopMovies($limit: Int = 10) {
     topMovies(limit: $limit) {
       id
@@ -107,13 +117,12 @@ export const TOP_MOVIES_QUERY = /* GraphQL */ `
         rating
         votes
       }
-      score
     }
   }
 `;
 
 /** Recomendaciones personalizadas para un usuario */
-export const RECOMMENDATIONS_FOR_USER_QUERY = /* GraphQL */ `
+const RECOMMENDATIONS_FOR_USER_QUERY = /* GraphQL */ `
   query RecommendationsForUser($userId: String!, $limit: Int = 10) {
     recommendationsForUser(userId: $userId, limit: $limit) {
       id
@@ -127,7 +136,6 @@ export const RECOMMENDATIONS_FOR_USER_QUERY = /* GraphQL */ `
         rating
         votes
       }
-      score
     }
   }
 `;
@@ -136,7 +144,7 @@ export const RECOMMENDATIONS_FOR_USER_QUERY = /* GraphQL */ `
  * Consulta optimizada en un solo request con alias GraphQL
  * para todas las filas de géneros de la vista Home.
  */
-export const HOME_GENRE_ROWS_QUERY = /* GraphQL */ `
+const HOME_GENRE_ROWS_QUERY = /* GraphQL */ `
   query HomeGenreRows($limit: Int = 10) {
     drama: movies(genre: "Drama", limit: $limit) {
       items {
@@ -232,7 +240,7 @@ export const HOME_GENRE_ROWS_QUERY = /* GraphQL */ `
 `;
 
 /** Película aleatoria del catálogo completo o filtrada por género */
-export const RANDOM_MOVIE_QUERY = /* GraphQL */ `
+const RANDOM_MOVIE_QUERY = /* GraphQL */ `
   query RandomMovie($genre: String) {
     randomMovie(genre: $genre) {
       id
@@ -245,7 +253,7 @@ export const RANDOM_MOVIE_QUERY = /* GraphQL */ `
 `;
 
 /** Búsqueda y exploración paginada de películas */
-export const MOVIES_QUERY = /* GraphQL */ `
+const MOVIES_QUERY = /* GraphQL */ `
   query Movies($page: Int = 1, $limit: Int = 20, $search: String, $genre: String, $year: Int) {
     movies(page: $page, limit: $limit, search: $search, genre: $genre, year: $year) {
       items {
@@ -269,7 +277,7 @@ export const MOVIES_QUERY = /* GraphQL */ `
 `;
 
 /** Detalle completo de una película con reseñas y películas similares */
-export const MOVIE_DETAIL_QUERY = /* GraphQL */ `
+const MOVIE_DETAIL_QUERY = /* GraphQL */ `
   query MovieDetail($id: ID!, $reviewsPage: Int = 1, $reviewsLimit: Int = 20, $similarLimit: Int = 10) {
     movie(id: $id) {
       id
@@ -314,7 +322,6 @@ export const MOVIE_DETAIL_QUERY = /* GraphQL */ `
           rating
           votes
         }
-        score
       }
     }
   }
@@ -324,7 +331,7 @@ export const MOVIE_DETAIL_QUERY = /* GraphQL */ `
  * Detalle de película sin similarMovies (útil cuando el recomendador todavía
  * está inicializando para seguir permitiendo ver fichas y reseñas previas).
  */
-export const MOVIE_DETAIL_CATALOG_ONLY_QUERY = /* GraphQL */ `
+const MOVIE_DETAIL_CATALOG_ONLY_QUERY = /* GraphQL */ `
   query MovieDetailCatalogOnly($id: ID!, $reviewsPage: Int = 1, $reviewsLimit: Int = 20) {
     movie(id: $id) {
       id
@@ -363,12 +370,83 @@ export const MOVIE_DETAIL_CATALOG_ONLY_QUERY = /* GraphQL */ `
   }
 `;
 
+/** Traducción on-demand de sinopsis y reseñas de una película */
+const TRANSLATE_MOVIE_QUERY = /* GraphQL */ `
+  query TranslateMovie($movieId: String!, $targetLang: String!, $reviewLimit: Int = 20) {
+    translateMovie(movieId: $movieId, targetLang: $targetLang, reviewLimit: $reviewLimit) {
+      movieId
+      lang
+      cached
+      plot
+      fullplot
+      reviews {
+        id
+        comment
+      }
+    }
+  }
+`;
+
+/** Resumen agregado de auditoría de limpieza de datos (/audit) */
+const AUDIT_SUMMARY_QUERY = /* GraphQL */ `
+  query AuditSummary {
+    auditSummary {
+      id
+      startedAt
+      finishedAt
+      metrics {
+        moviesDeduplicated
+        yearsNormalized
+        runtimesNormalized
+        genresNormalized
+        imdbRatingsFixed
+        titlesTrimmed
+        spamReviewsPurged
+        outOfRangeRatingsFixed
+        datesNormalized
+        orphanReviewsDeleted
+        duplicateVotesResolved
+        ratingsImputedByLlm
+      }
+    }
+  }
+`;
+
+/** Logs paginados y filtrables de auditoría (/audit) */
+const AUDIT_LOGS_QUERY = /* GraphQL */ `
+  query AuditLogs(
+    $collection: String
+    $action: String
+    $page: Int = 1
+    $limit: Int = 20
+  ) {
+    auditLogs(collection: $collection, action: $action, page: $page, limit: $limit) {
+      items {
+        id
+        collection
+        documentId
+        action
+        field
+        before
+        after
+        reason
+        source
+        model
+        timestamp
+      }
+      total
+      page
+      limit
+    }
+  }
+`;
+
 // ============================================================================
 // MUTATIONS
 // ============================================================================
 
 /** Envía una nueva reseña (procesamiento asíncrono vía RabbitMQ) */
-export const CREATE_REVIEW_MUTATION = /* GraphQL */ `
+const CREATE_REVIEW_MUTATION = /* GraphQL */ `
   mutation CreateReview($movieId: ID!, $userId: String!, $rating: Int!, $comment: String) {
     createReview(movieId: $movieId, userId: $userId, rating: $rating, comment: $comment) {
       accepted
@@ -389,6 +467,11 @@ export async function fetchSystemStatus(options) {
 export async function fetchGenres(options) {
   const data = await graphqlRequest(GENRES_QUERY, {}, options);
   return data.genres || [];
+}
+
+export async function fetchUserProfile(userId, options) {
+  const data = await graphqlRequest(USER_PROFILE_QUERY, { userId }, options);
+  return data?.userProfile || null;
 }
 
 export async function fetchTopMovies(limit = 10, options) {
@@ -437,6 +520,31 @@ export async function fetchMovieDetail(
     allowPartialData: true,
   });
   return data?.movie || null;
+}
+
+export async function fetchMovieTranslation(movieId, targetLang, reviewLimit = 20, options = {}) {
+  const data = await graphqlRequest(
+    TRANSLATE_MOVIE_QUERY,
+    { movieId, targetLang, reviewLimit },
+    options,
+  );
+  return data?.translateMovie || null;
+}
+
+export async function fetchAuditSummary(options = {}) {
+  const data = await graphqlRequest(AUDIT_SUMMARY_QUERY, {}, options);
+  return data?.auditSummary || null;
+}
+
+export async function fetchAuditLogs(
+  { collection = null, action = null, page = 1, limit = 20 } = {},
+  options = {},
+) {
+  const variables = { page, limit };
+  if (collection) variables.collection = collection;
+  if (action) variables.action = action;
+  const data = await graphqlRequest(AUDIT_LOGS_QUERY, variables, options);
+  return data?.auditLogs || { items: [], total: 0, page, limit };
 }
 
 export async function createReview({ movieId, userId, rating, comment }) {

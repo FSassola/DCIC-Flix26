@@ -16,7 +16,7 @@ import {
 import { useApp } from '../context/AppContext';
 
 export default function HomePage() {
-  const { userId, language, systemStatus, t } = useApp();
+  const { userId, userDisplayName, language, systemStatus, t } = useApp();
 
   // Índices pseudo-aleatorios estables durante toda la sesión del navegador
   const titleIndices = useMemo(() => getSessionGenreTitleIndices(), []);
@@ -148,7 +148,7 @@ export default function HomePage() {
         {/* Fila 1: Recomendaciones personalizadas */}
         {!systemStatus.ready ? (
           <MovieRow
-            title={t('home.recommendedTitle', { userId })}
+            title={t('home.recommendedTitle', { userId: userDisplayName })}
             movies={[]}
             emptyMessage={t('system.recommendationsDisabled')}
           />
@@ -156,7 +156,7 @@ export default function HomePage() {
           <SkeletonRow />
         ) : (
           <MovieRow
-            title={t('home.recommendedTitle', { userId })}
+            title={t('home.recommendedTitle', { userId: userDisplayName })}
             movies={recommended}
             emptyMessage={t('home.noRecommendations')}
           />

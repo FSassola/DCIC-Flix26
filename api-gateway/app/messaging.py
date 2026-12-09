@@ -23,16 +23,6 @@ class SystemState:
         self._recommender_ready = False
 
     @property
-    def data_cleaned(self) -> bool:
-        with self._lock:
-            return self._data_cleaned
-
-    @property
-    def recommender_ready(self) -> bool:
-        with self._lock:
-            return self._recommender_ready
-
-    @property
     def ready(self) -> bool:
         with self._lock:
             return self._data_cleaned and self._recommender_ready
@@ -52,12 +42,14 @@ class SystemState:
 
     def mark_recommender_ready(self) -> None:
         with self._lock:
+            self._data_cleaned = True
             self._recommender_ready = True
 
-    def sync_from_recommender_health(self, ready: bool) -> None:
-        if ready:
-            with self._lock:
+    def sync_from_status(self, *, cleaned: bool, recommender_ready: bool) -> None:
+        with self._lock:
+            if cleaned or recommender_ready:
                 self._data_cleaned = True
+            if recommender_ready:
                 self._recommender_ready = True
 
     def snapshot(self) -> dict[str, Any]:

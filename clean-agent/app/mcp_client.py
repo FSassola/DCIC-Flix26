@@ -135,22 +135,3 @@ class MCPClient:
         if idempotency_key is not None:
             args["idempotency_key"] = idempotency_key
         return await self.call_tool("record_audit_event", args)
-
-    async def update_audit_summary(
-        self,
-        *,
-        increments: Optional[dict[str, int]] = None,
-        set_metrics: Optional[dict[str, int]] = None,
-        started_at: Optional[str] = None,
-        finished_at: Optional[str] = None,
-    ) -> dict[str, Any]:
-        args: dict[str, Any] = {}
-        if increments:
-            args["increments"] = increments
-        if set_metrics:
-            args["set_metrics"] = set_metrics
-        if started_at is not None:
-            args["started_at"] = started_at
-        if finished_at is not None:
-            args["finished_at"] = finished_at
-        return await self.call_tool("update_audit_summary", args)

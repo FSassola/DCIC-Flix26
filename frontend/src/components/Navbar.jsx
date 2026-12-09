@@ -8,7 +8,7 @@ import { SUPPORTED_LANGUAGES } from '../i18n/translations';
 const QUICK_USERS = ['usr_0001', 'usr_0002', 'usr_0010', 'usr_0500'];
 
 export default function Navbar() {
-  const { userId, setUserId, language, setLanguage, addToast, t } = useApp();
+  const { userId, userDisplayName, setUserId, language, setLanguage, addToast, t } = useApp();
   const navigate = useNavigate();
 
   const [userPopoverOpen, setUserPopoverOpen] = useState(false);
@@ -177,7 +177,7 @@ export default function Navbar() {
                 <User className="h-3.5 w-3.5" />
               </span>
               <span className="max-w-[130px] truncate sm:max-w-none">
-                {t('nav.greeting', { userId })}
+                {t('nav.greeting', { userId: userDisplayName })}
               </span>
               <ChevronDown
                 className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${

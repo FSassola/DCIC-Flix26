@@ -1,11 +1,9 @@
-export default function SkeletonRow({ count = 7, showTitle = true }) {
+export default function SkeletonRow() {
   return (
     <section className="px-4 sm:px-6 lg:px-10">
-      {showTitle && (
-        <div className="mb-2 h-6 w-56 animate-pulse rounded-md bg-white/10" />
-      )}
+      <div className="mb-2 h-6 w-56 animate-pulse rounded-md bg-white/10" />
       <div className="flex gap-4 overflow-hidden py-6">
-        {Array.from({ length: count }).map((_, idx) => (
+        {Array.from({ length: 7 }).map((_, idx) => (
           <div
             key={idx}
             className="w-[155px] flex-shrink-0 overflow-hidden rounded-xl bg-[#1c1c24] ring-1 ring-white/5 sm:w-[178px] md:w-[192px]"

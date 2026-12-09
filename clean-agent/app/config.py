@@ -78,7 +78,14 @@ def load_settings() -> Settings:
             f"LLM_PROVIDER must be one of {_VALID_LLM_PROVIDERS}, got {llm_provider!r}"
         )
 
-    llm_base_url = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    if llm_provider == "gemini":
+        llm_base_url = os.environ.get("LLM_BASE_URL", "").strip().rstrip("/")
+    else:
+        llm_base_url = os.environ["LLM_BASE_URL"].strip().rstrip("/")
+        if not llm_base_url:
+            raise ValueError(
+                f"LLM_BASE_URL must be non-empty when LLM_PROVIDER={llm_provider!r}"
+            )
     default_page_limit = _parse_int_env("AUDIT_DEFAULT_LIMIT", 20, minimum=1)
     max_page_limit = _parse_int_env("AUDIT_MAX_LIMIT", 100, minimum=1)
     if default_page_limit > max_page_limit:

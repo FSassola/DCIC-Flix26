@@ -9,8 +9,6 @@ export default function MoviePoster({
   title,
   year,
   className = '',
-  imgClassName = '',
-  compact = false,
 }) {
   const [failed, setFailed] = useState(!src);
 
@@ -28,13 +26,9 @@ export default function MoviePoster({
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(229,9,20,0.22),transparent_55%)]" />
         <div className="relative z-10 flex flex-col items-center gap-2.5">
           <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[#e50914] shadow-inner">
-            <Film className={compact ? 'h-5 w-5' : 'h-6 w-6'} />
+            <Film className="h-6 w-6" />
           </div>
-          <p
-            className={`font-semibold leading-snug text-zinc-100 line-clamp-3 ${
-              compact ? 'text-xs' : 'text-sm'
-            }`}
-          >
+          <p className="text-sm font-semibold leading-snug text-zinc-100 line-clamp-3">
             {title || 'DCIC-Flix'}
           </p>
           {year && (
@@ -53,7 +47,7 @@ export default function MoviePoster({
       alt={title || 'Movie poster'}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`h-full w-full object-cover ${imgClassName} ${className}`}
+      className={`h-full w-full object-cover ${className}`}
     />
   );
 }

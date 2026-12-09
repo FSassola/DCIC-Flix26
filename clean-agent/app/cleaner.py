@@ -236,7 +236,7 @@ def _imdb_differs(raw_imdb: Any, norm_imdb: dict[str, Any]) -> bool:
     return False
 
 
-def _movie_richness_score(doc: dict[str, Any]) -> tuple[int, ObjectId]:
+def _movie_richness_score(doc: dict[str, Any]) -> int:
     score = 0
     for field in ("plot", "fullplot", "poster", "runtime", "released", "rated"):
         if doc.get(field):
@@ -250,7 +250,7 @@ def _movie_richness_score(doc: dict[str, Any]) -> tuple[int, ObjectId]:
     imdb = doc.get("imdb") or {}
     if isinstance(imdb, dict) and imdb.get("rating") is not None:
         score += 2
-    return (score, doc["_id"])
+    return score
 
 
 def is_spam_or_junk_comment(raw_comment: Any, rating_raw: Any) -> bool:
@@ -507,7 +507,7 @@ def run_deterministic_cleaning(db: Database) -> dict[str, int]:
                 continue
             canonical = max(
                 active,
-                key=lambda d: (_movie_richness_score(d)[0], -int(d["_id"].binary.hex(), 16)),
+                key=lambda d: (_movie_richness_score(d), -int(d["_id"].binary.hex(), 16)),
             )
             for item in active:
                 if item["_id"] != canonical["_id"]:

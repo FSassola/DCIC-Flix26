@@ -29,7 +29,7 @@ def close_db() -> None:
 
 def fetch_all_movies() -> list[dict[str, Any]]:
     db = get_db()
-    return list(db["movies"].find({}))
+    return list(db["movies"].find({}).sort([("_id", 1)]))
 
 
 def fetch_all_reviews() -> list[dict[str, Any]]:

@@ -8,6 +8,9 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.collection import Collection
 
 
+ANONYMOUS_USER_ID = "usr_0000"
+
+
 class ReviewDatabase:
     """Manages MongoDB connectivity and idempotent review persistence."""
 
@@ -30,6 +33,22 @@ class ReviewDatabase:
     ) -> dict[str, Any]:
         """Insert a review or update the existing vote for the same user and movie."""
         now = datetime.now(timezone.utc)
+
+        if user_id == ANONYMOUS_USER_ID:
+            document: dict[str, Any] = {
+                "movie_id": movie_id,
+                "user_id": user_id,
+                "user_name": user_name if user_name is not None else "Anonymous",
+                "user_email": user_email if user_email is not None else "",
+                "rating": rating,
+                "comment": comment,
+                "date": now,
+                "rating_imputed_by_llm": False,
+            }
+            insert_result = self._reviews.insert_one(document)
+            document["_id"] = insert_result.inserted_id
+            return document
+
         set_fields: dict[str, Any] = {
             "rating": rating,
             "comment": comment,
@@ -44,9 +63,7 @@ class ReviewDatabase:
         if user_name is not None:
             set_fields["user_name"] = user_name
         else:
-            set_on_insert["user_name"] = (
-                "Anonymous" if user_id == "usr_0000" else user_id
-            )
+            set_on_insert["user_name"] = user_id
 
         if user_email is not None:
             set_fields["user_email"] = user_email
@@ -58,6 +75,7 @@ class ReviewDatabase:
             {
                 "$set": set_fields,
                 "$setOnInsert": set_on_insert,
+                "$unset": {"translations": ""},
             },
             upsert=True,
             return_document=ReturnDocument.AFTER,

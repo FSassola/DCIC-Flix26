@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   Calendar,
   ChevronLeft,
   ChevronRight,
   Clock,
   Globe,
+  Languages,
+  Loader2,
   MessageSquare,
   Star,
   User,
 } from 'lucide-react';
-import { fetchMovieDetail } from '../api/graphql';
+import { fetchMovieDetail, fetchMovieTranslation } from '../api/graphql';
 import MoviePoster from '../components/MoviePoster';
 import MovieRow from '../components/MovieRow';
 import ReviewForm from '../components/ReviewForm';
 import { useApp } from '../context/AppContext';
 
 const REVIEWS_LIMIT = 20;
+
+const TRANSLATION_LANGUAGES = [
+  { code: 'original', label: 'Original (EN)' },
+  { code: 'es', label: 'Español (ES)' },
+  { code: 'pt', label: 'Português (PT)' },
+  { code: 'fr', label: 'Français (FR)' },
+  { code: 'de', label: 'Deutsch (DE)' },
+];
 
 const LOCALE_MAP = {
   es: 'es-AR',
@@ -48,7 +59,13 @@ export default function MovieDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const [selectedLang, setSelectedLang] = useState('original');
+  const [translationsByLang, setTranslationsByLang] = useState({});
+  const [translating, setTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState(null);
+
   const refreshTimerRef = useRef(null);
+  const translationAbortRef = useRef(null);
 
   const loadMovie = useCallback(
     async ({ silent = false, signal } = {}) => {
@@ -86,9 +103,17 @@ export default function MovieDetailPage() {
     [id, reviewsPage, systemStatus.ready],
   );
 
-  // Reiniciar página de reseñas y scroll al cambiar de película
+  // Reiniciar página de reseñas, traducción local y scroll al cambiar de película
   useEffect(() => {
     setReviewsPage(1);
+    if (translationAbortRef.current) {
+      translationAbortRef.current.abort();
+      translationAbortRef.current = null;
+    }
+    setSelectedLang('original');
+    setTranslationsByLang({});
+    setTranslating(false);
+    setTranslationError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [id]);
 
@@ -101,8 +126,78 @@ export default function MovieDetailPage() {
   useEffect(() => {
     return () => {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      if (translationAbortRef.current) translationAbortRef.current.abort();
     };
   }, []);
+
+  const handleLanguageChange = async (event) => {
+    const nextLang = event.target.value;
+    if (translationAbortRef.current) {
+      translationAbortRef.current.abort();
+      translationAbortRef.current = null;
+    }
+
+    setSelectedLang(nextLang);
+    setTranslationError(null);
+
+    if (nextLang === 'original') {
+      setTranslating(false);
+      return;
+    }
+
+    if (translationsByLang[nextLang]) {
+      setTranslating(false);
+      return;
+    }
+
+    if (!movie?.id) return;
+
+    const controller = new AbortController();
+    translationAbortRef.current = controller;
+    setTranslating(true);
+
+    try {
+      const result = await fetchMovieTranslation(
+        movie.id,
+        nextLang,
+        REVIEWS_LIMIT,
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+
+      if (!result) {
+        setTranslationError(t('detail.translationUnavailable'));
+        return;
+      }
+
+      const reviewsById = {};
+      if (Array.isArray(result.reviews)) {
+        for (const item of result.reviews) {
+          if (item?.id && item?.comment) {
+            reviewsById[item.id] = item.comment;
+          }
+        }
+      }
+
+      setTranslationsByLang((prev) => ({
+        ...prev,
+        [nextLang]: {
+          plot: result.plot ?? null,
+          fullplot: result.fullplot ?? null,
+          reviewsById,
+          cached: Boolean(result.cached),
+        },
+      }));
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      setTranslationError(t('detail.translationError'));
+    } finally {
+      if (!controller.signal.aborted) {
+        setTranslating(false);
+        translationAbortRef.current = null;
+      }
+    }
+  };
 
   const handleReviewAccepted = () => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
@@ -150,7 +245,11 @@ export default function MovieDetailPage() {
     );
   }
 
-  const synopsis = movie.fullplot || movie.plot || t('detail.noPlot');
+  const activeTranslation =
+    selectedLang !== 'original' ? translationsByLang[selectedLang] || null : null;
+  const displayPlot = activeTranslation?.plot ?? movie.plot;
+  const displayFullplot = activeTranslation?.fullplot ?? movie.fullplot;
+  const synopsis = displayFullplot || displayPlot || t('detail.noPlot');
   const reviews = movie.reviews?.items || [];
   const totalReviews = movie.reviews?.total || 0;
   const totalReviewPages = Math.max(1, Math.ceil(totalReviews / REVIEWS_LIMIT));
@@ -287,9 +386,47 @@ export default function MovieDetailPage() {
 
               {/* Sinopsis */}
               <div className="mt-6">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  {t('detail.synopsis')}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    {t('detail.synopsis')}
+                  </h2>
+
+                  <div className="flex items-center gap-2">
+                    {translating && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e50914]" />
+                        {t('detail.translating')}
+                      </span>
+                    )}
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-xs text-zinc-300 transition-colors hover:border-white/25">
+                      <Languages className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                      <select
+                        aria-label={t('detail.contentLanguageAria')}
+                        value={selectedLang}
+                        onChange={handleLanguageChange}
+                        className="cursor-pointer bg-transparent text-xs font-medium text-zinc-200 focus:outline-none"
+                      >
+                        {TRANSLATION_LANGUAGES.map((opt) => (
+                          <option
+                            key={opt.code}
+                            value={opt.code}
+                            className="bg-[#14141a] text-zinc-200"
+                          >
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                {translationError && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    {translationError}
+                  </p>
+                )}
+
                 <p className="mt-2 max-w-3xl text-sm leading-relaxed text-zinc-200 sm:text-base">
                   {synopsis}
                 </p>
@@ -448,7 +585,7 @@ export default function MovieDetailPage() {
 
                       {review.comment && (
                         <p className="mt-3 text-sm leading-relaxed text-zinc-300">
-                          {review.comment}
+                          {activeTranslation?.reviewsById?.[review.id] ?? review.comment}
                         </p>
                       )}
                     </article>
