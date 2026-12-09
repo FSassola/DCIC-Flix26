@@ -48,6 +48,21 @@ def is_data_cleaned() -> bool:
     return bool(doc and doc.get("cleaned") is True)
 
 
+def mark_indexing_if_ready() -> bool:
+    db = get_db()
+    result = db["system_status"].update_one(
+        {"_id": "global", "state": "READY"},
+        {
+            "$set": {
+                "state": "INDEXING",
+                "recommender_ready": False,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    return result.modified_count > 0
+
+
 def mark_recommender_ready() -> None:
     db = get_db()
     db["system_status"].update_one(

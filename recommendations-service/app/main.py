@@ -11,6 +11,7 @@ from app.database import (
     fetch_all_movies,
     fetch_all_reviews,
     is_data_cleaned,
+    mark_indexing_if_ready,
     mark_recommender_ready,
 )
 from app.messaging import EventConsumer, publish_recommender_ready
@@ -57,6 +58,14 @@ def _startup_bootstrap() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    try:
+        if mark_indexing_if_ready():
+            logger.info(
+                "Warm start detected (system_status=READY); switched state to INDEXING"
+            )
+    except Exception as exc:
+        logger.exception("Error checking system_status on startup: %s", exc)
+
     consumer = EventConsumer(
         on_data_cleaned=rebuild_and_notify,
         on_review_persisted=handle_review_persisted,
