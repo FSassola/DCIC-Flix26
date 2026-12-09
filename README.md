@@ -27,6 +27,12 @@ La red está dividida en `frontend_net` (solo `frontend` y `api-gateway`) y `bac
 
 ---
 
+## Guía de desarrollo (`AGENTS.md`)
+
+El repositorio incluye un archivo `AGENTS.md` con las convenciones de arquitectura, límites entre microservicios, contratos de datos y reglas de desarrollo del proyecto.
+
+---
+
 ## Flujo de arranque (`CLEANING → INDEXING → READY`)
 
 El ciclo de vida global del sistema se inicializa de forma automática sin pasos manuales:
